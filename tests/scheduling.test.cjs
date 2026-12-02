@@ -31,6 +31,8 @@ const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
  await assert.rejects(api.decideSessionRequest(id,'accepted',''),/meeting/);
  const race=await Promise.allSettled([api.decideSessionRequest(id,'accepted','School online room A'),api.decideSessionRequest(id2,'accepted','School online room A')]);
  assert.equal(race.filter(r=>r.status==='fulfilled').length,1,'only one concurrent acceptance per tutor slot');
+ const occupied=await api.getOccupiedTutorHours('tutor',[db.get('sessionRequests/'+id).startAt.toMillis(),db.get('sessionRequests/'+id).startAt.toMillis()+3600000]);
+ assert.equal(occupied.length,1,'calendar hides confirmed tutor hours without reading session details');
  assert.equal(db.get('sessionRequests/'+id).status,'accepted');assert.equal(db.get('sessionRequests/'+id).tutorContactEmail,'tutor@ats.edu.mx');
  await login('student');await api.decideSessionRequest(id,'cancelled');assert.equal(db.get('sessionRequests/'+id).tutorContactEmail,null);assert.equal([...db.keys()].some(k=>k.startsWith('scheduleLocks/')),false);
  await login('tutor');await api.decideSessionRequest(id2,'accepted','School online room A');

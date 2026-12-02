@@ -1,0 +1,18 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const context={window:{},Date,Intl,Set};vm.runInNewContext(fs.readFileSync(require('path').join(__dirname,'..','booking-calendar.js'),'utf8'),context);
+const c=context.window.ATSCalendar;
+assert.equal(c.weekStart('2026-12-01'),'2026-11-30');
+assert.equal(c.weekStart('2027-01-03'),'2026-12-28');
+assert.equal(c.weekStart('2027-01-04'),'2027-01-04');
+assert.equal(c.monthEnd('2028-02-12'),'2028-02-29');
+assert.equal(c.monthEnd('2027-02-12'),'2027-02-28');
+assert.equal(c.shiftMonth('2026-12-31',1),'2027-01-01');
+assert.equal(c.shiftMonth('2027-01-31',-1),'2026-12-01');
+const tutor={availability:{Tuesday:['7:00 PM','3:00 PM','3:00 PM','13:00 PM'],Wednesday:[]}};
+const now=new Date('2026-12-01T16:00:00-06:00').getTime();
+assert.deepEqual(Array.from(c.offeredHours(tutor,'2026-12-01','2026-12-01','2027-01-30',now),h=>h.time),['7:00 PM']);
+assert.equal(c.offeredHours(tutor,'2026-12-01','2026-12-01','2027-01-30',now)[0].start,new Date('2026-12-02T01:00:00Z').getTime());
+assert.equal(c.offeredHours(tutor,'2026-12-02','2026-12-01','2027-01-30',now).length,0);
+assert.equal(c.offeredHours(tutor,'2026-12-01','2026-12-02','2027-01-30',now).length,0);
+assert.equal(c.offeredHours(tutor,'2027-02-02','2026-12-01','2027-01-30',now).length,0);
+console.log('PASS: Monday-start weeks, year boundaries, leap months, sorted unique hours, Tampico evening times, past-hour filtering and booking-window limits.');
