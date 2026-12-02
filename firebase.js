@@ -450,3 +450,14 @@ window.submitHelpReport = async function (category, message) {
         transaction.set(reportRef, {category, message, createdAt: serverTimestamp()});
     });
 };
+
+// Check visible calendar hours without exposing any booking's names, topic or contacts.
+window.getOccupiedTutorHours = async function (tutorUid, starts) {
+    if (!isSchoolUser(auth.currentUser)) throw new Error('Sign in with your ATS account first.');
+    const unique = [...new Set(starts)].slice(0, 744);
+    const checks = await Promise.all(unique.map(async start => {
+        const lock = await getDocFromServer(doc(db, 'scheduleLocks', tutorUid + '_' + start));
+        return lock.exists() ? start : null;
+    }));
+    return checks.filter(start => start !== null);
+};

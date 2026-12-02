@@ -1166,6 +1166,15 @@ function updateAvailabilitySummary() {
 
     const summary = document.getElementById("availability-summary-text");
 
+    const list = document.getElementById("availability-summary-list");
+    list?.replaceChildren();
+    for (const day of availabilityDays) {
+        const selected = availabilityTimes.filter(time => tutorAvailability[day]?.has(time));
+        if (!selected.length || !list) continue;
+        const item = document.createElement("li");
+        const label = document.createElement("strong"); label.textContent = day + ": ";
+        item.append(label, document.createTextNode(selected.join(", "))); list.appendChild(item);
+    }
     let totalSlots = 0;
 
     availabilityDays.forEach(day => {
@@ -1192,7 +1201,7 @@ function updateAvailabilitySummary() {
 
 
     summary.textContent =
-        `${totalSlots} time slots across ${dayCount} ` +
+        `${totalSlots} ${totalSlots === 1 ? "time slot" : "time slots"} across ${dayCount} ` +
         `${dayCount === 1 ? "day" : "days"} selected.`;
 
 }
@@ -2161,9 +2170,11 @@ function addSessionRequestForm(tutor) {
             <div class="booking-grid">
                 <div class="form-field"><label for="booking-subject">Subject</label><select id="booking-subject" required>${tutor.subjects.map(value => '<option value="' + escapeHTML(value) + '">' + escapeHTML(subjectLabel(value)) + '</option>').join('')}</select></div>
                 <div class="form-field"><label for="booking-format">Format</label><select id="booking-format" required>${tutor.formats.map(value => '<option>' + escapeHTML(value) + '</option>').join('')}</select></div>
-                <div class="form-field"><label for="booking-date">Date (Tampico time)</label><input id="booking-date" type="date" required min="${schoolDate()}" max="${schoolDate(new Date(Date.now()+60*86400000))}"></div>
-                <div class="form-field"><label for="booking-time">Available start time</label><select id="booking-time" required disabled><option value="">Choose a date first</option></select></div>
+                <div class="form-field booking-native-field" hidden><label for="booking-date">Date (Tampico time)</label><input id="booking-date" type="date" min="${schoolDate()}" max="${schoolDate(new Date(Date.now()+60*86400000))}"></div>
+                <div class="form-field booking-native-field" hidden><label for="booking-time">Available start time</label><select id="booking-time" disabled><option value="">Choose a date first</option></select></div>
             </div>
+            <div id="booking-calendar" class="booking-calendar" aria-label="Tutor availability calendar"></div>
+            <p id="booking-selection" class="booking-selection" role="status">Choose an offered hour below. Times are in Tampico school time.</p>
             <div class="form-field"><label for="booking-topic">What would you like help with?</label><textarea id="booking-topic" required minlength="10" maxlength="500" rows="3" placeholder="For example: reviewing cell division for my biology exam."></textarea></div>
             <label class="checkbox-consent"><input id="booking-guidelines" type="checkbox" required><span>I will use this request for academic help, communicate respectfully, and meet only once the tutor accepts.</span></label>
             <p id="booking-feedback" role="status" aria-live="polite"></p>
@@ -2171,16 +2182,7 @@ function addSessionRequestForm(tutor) {
         </form>`;
     document.getElementById("booking-subject").value = tutor.subjects.find(subject => subjectLabel(subject) === selectedSubject) || tutor.subjects[0];
     const date = document.getElementById("booking-date"), times = document.getElementById("booking-time");
-    date.addEventListener("change", () => {
-        times.replaceChildren();
-        if (!date.value) { times.disabled = true; return; }
-        const day = new Intl.DateTimeFormat("en-US",{timeZone:"America/Monterrey",weekday:"long"}).format(new Date(date.value+"T12:00:00-06:00"));
-        const available = (tutor.availability?.[day] || []).filter(time => {
-            try { return window.makeSchoolSlot(date.value,time).start > new Date(); } catch { return false; }
-        });
-        times.innerHTML = '<option value="">' + (available.length ? 'Choose a time' : 'No available times on this date') + '</option>' + available.map(time => '<option>' + escapeHTML(time) + '</option>').join('');
-        times.disabled = !available.length;
-    });
+    mountBookingCalendar(tutor, date, times);
     const form = document.getElementById("session-request-form");
     form.addEventListener("submit", async event => {
         event.preventDefault();
@@ -2197,6 +2199,100 @@ function addSessionRequestForm(tutor) {
         } catch(error) { if (window.currentUser === user) feedback.textContent = error.message || "We couldn’t send your request. Please try again."; }
         finally { button.disabled = false; }
     });
+}
+
+function mountBookingCalendar(tutor, dateInput, timeInput) {
+    const cal = window.ATSCalendar;
+    const panel = document.getElementById('booking-calendar');
+    const selection = document.getElementById('booking-selection');
+    const user = window.currentUser;
+    const minimum = schoolDate(), maximum = schoolDate(new Date(Date.now()+60*86400000));
+    let anchor = minimum, view = 'week', version = 0;
+    const occupied = new Map();
+    const alive = () => window.currentUser === user && document.getElementById('booking-calendar') === panel;
+    const element = (tag, className, text) => { const item = document.createElement(tag); if (className) item.className=className; if (text) item.textContent=text; return item; };
+    const button = (text, label, action) => { const item=element('button','calendar-button',text); item.type='button'; item.setAttribute('aria-label',label); item.addEventListener('click',action); return item; };
+    const hoursFor = day => cal.offeredHours(tutor,day,minimum,maximum);
+    function pick(day, hour) {
+        dateInput.value=day;
+        timeInput.replaceChildren();
+        const option=element('option','',hour.time); option.value=hour.time; timeInput.appendChild(option); timeInput.disabled=false;
+        selection.textContent='Selected: '+cal.label(day,{weekday:'long',month:'short',day:'numeric',year:'numeric'})+' at '+hour.time+' · one hour · Tampico time';
+        render();
+    }
+    async function render() {
+        const focusedLabel = panel.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
+        const current=++version;
+        const start=view==='week'?cal.weekStart(anchor):cal.monthStart(anchor);
+        const end=view==='week'?cal.addDays(start,6):cal.monthEnd(anchor);
+        const toolbar=element('div','calendar-toolbar');
+        const previous=button('‹','Previous '+view,()=>{anchor=view==='week'?cal.addDays(start,-7):cal.shiftMonth(anchor,-1);render();}); previous.disabled=start<=minimum;
+        const next=button('›','Next '+view,()=>{anchor=view==='week'?cal.addDays(start,7):cal.shiftMonth(anchor,1);render();}); next.disabled=end>=maximum;
+        const heading=element('h4','calendar-title',view==='week'?'Week: '+cal.label(start,{month:'short',day:'numeric'})+' – '+cal.label(end,{month:'short',day:'numeric',year:'numeric'}):cal.label(start,{month:'long',year:'numeric'}));
+        const toggle=button(view==='week'?'Monthly':'Weekly','Switch to '+(view==='week'?'monthly':'weekly')+' view',()=>{view=view==='week'?'month':'week';render();}); toggle.classList.add('calendar-toggle');
+        toolbar.append(previous,heading,next,toggle);
+        const content=element('div','calendar-content'); content.setAttribute('aria-live','polite');
+        const refresh=button('Refresh hours','Refresh booked hours',()=>{occupied.clear();render();}); refresh.classList.add('calendar-refresh');
+        panel.replaceChildren(toolbar,content,refresh);
+        content.textContent='Checking available hours…';
+        const days=[];
+        for(let day=start;day<=end;day=cal.addDays(day,1)) days.push(day);
+        const offers=days.flatMap(day=>hoursFor(day));
+        const unknown=offers.filter(hour=>!occupied.has(hour.start));
+        try {
+            if(unknown.length) {
+                const booked=await window.getOccupiedTutorHours(tutor.userId,unknown.map(hour=>hour.start));
+                if(!alive()||current!==version)return;
+                const busy=new Set(booked); unknown.forEach(hour=>occupied.set(hour.start,busy.has(hour.start)));
+            }
+        } catch (_) { if(alive()&&current===version)content.textContent='We couldn’t check availability. Use Refresh hours to try again.'; return; }
+        if(!alive()||current!==version)return;
+        content.replaceChildren();
+        const available=day=>hoursFor(day).filter(hour=>!occupied.get(hour.start));
+        if(dateInput.value&&timeInput.value) {
+            const selected=cal.offeredHours(tutor,dateInput.value,minimum,maximum).find(hour=>hour.time===timeInput.value);
+            if(!selected||occupied.get(selected.start)) { dateInput.value='';timeInput.replaceChildren();timeInput.disabled=true;selection.textContent='That hour is no longer available. Please choose another time.'; }
+        }
+        if(view==='month') {
+            const grid=element('div','calendar-month');
+            for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) grid.appendChild(element('span','calendar-weekday',day));
+            const offset=(new Date(start+'T12:00:00Z').getUTCDay()+6)%7;
+            for(let index=0;index<offset;index++) {const blank=element('span','calendar-blank');blank.setAttribute('aria-hidden','true');grid.appendChild(blank);}
+            for(const day of days) {
+                const hours=available(day), label=cal.label(day,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+                const item=button(String(Number(day.slice(-2))),label+(hours.length?' · '+hours.length+' available hours':' · no available hours'),()=>{anchor=day;view='week';render();});
+                item.classList.add('calendar-day'); item.disabled=!hours.length;
+                if(hours.length)item.classList.add('has-hours');
+                if(day===minimum)item.setAttribute('aria-current','date');
+                if(day===dateInput.value)item.classList.add('selected-date');
+                grid.appendChild(item);
+            }
+            content.appendChild(grid);
+            content.appendChild(element('p','calendar-legend','Blue dates have available hours. Select a date to see its week.'));
+        } else {
+            let total=0;
+            for(const day of days) {
+                const hours=available(day); if(!hours.length)continue; total+=hours.length;
+                const section=element('section','calendar-day-hours');
+                section.appendChild(element('h5','',cal.label(day,{weekday:'long',month:'short',day:'numeric'})));
+                const row=element('div','calendar-hour-list');
+                for(const hour of hours) {
+                    const item=button(hour.time,cal.label(day,{weekday:'long',month:'long',day:'numeric'})+' at '+hour.time,()=>pick(day,hour));
+                    const selected=day===dateInput.value&&hour.time===timeInput.value;
+                    item.classList.add('calendar-hour'); item.setAttribute('aria-pressed',String(selected));row.appendChild(item);
+                }
+                section.appendChild(row); content.appendChild(section);
+            }
+            if(!total)content.appendChild(element('p','calendar-empty','Tutor has no available hours this week. Try another week or switch to Monthly.'));
+        }
+        if (focusedLabel) {
+            const target = [...panel.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === focusedLabel && !item.disabled)
+                || (focusedLabel.startsWith('Switch to ') ? toggle : null);
+            if (target) target.focus({preventScroll:true});
+            else { heading.tabIndex=-1; heading.focus({preventScroll:true}); }
+        }
+    }
+    render();
 }
 
 function startSessionUpdates() {

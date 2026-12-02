@@ -78,3 +78,9 @@ The homepage and shared screens use stronger blue gradients, red-and-blue banner
 ## Pilot notices and online meetings
 
 The shared footer includes a compact tutoring expectations notice and an expandable privacy summary, with the current coordinator address for correction/deletion requests. School-approved privacy ownership, retention and rollout arrangements remain to be confirmed. Online tutors enter a separate HTTPS call-link field when accepting; the link and optional instructions are stored together in the existing private meetingDetails field (250 characters total). Confirmed participants get a Join session link; the meeting URL is never added to the public tutor directory. The site does not create Zoom/Meet calls itself.
+
+## December 1 volunteer feedback
+
+Tutor signup shows a chronological selected-hours list beneath the day/hour picker. Booking now offers Monday-start weekly hour buttons and a monthly calendar; blue dates have selectable hours. Confirmed tutor locks are checked for the visible dates, cached for this profile view and refreshed with Refresh hours. Selection remains private and tutor approval still confirms the session. Date calculations use Tampico school time and retain the 60-day booking limit. Run `node tests/calendar.test.cjs` for week/year boundaries, leap months and time filtering.
+
+The unfinished group-booking work is preserved locally in `drafts/group-booking/` and is not part of this release. Current production still uses individual bookings. Formspree was evaluated but not connected: the existing school-authenticated Help form and Apps Script sender remain in place. A later design pass should simplify decorative elements and use school/student-created artwork; retain the current book illustration until the owner provides a replacement direction.
