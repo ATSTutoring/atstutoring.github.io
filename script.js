@@ -151,6 +151,7 @@ function goHome() {
     pendingFeature = null;
 
     document.getElementById("subject-form").reset();
+    document.getElementById("subject-search").dispatchEvent(new Event("input"));
     document.getElementById("name-form").reset();
 
     showScreen("home-screen");
@@ -247,7 +248,7 @@ window.handleAuthStateChanged = function(user) {
         adminLoadVersion++;
         for (const id of ["tutor-grid", "tutor-profile", "application-status-content",
             "admin-applications-content", "admin-tutors-content",
-            "admin-dashboard-feedback", "admin-tutors-feedback", "session-list", "session-feedback"]) {
+            "admin-dashboard-feedback", "admin-tutors-feedback", "session-list", "session-feedback", "student-profile-editor"]) {
             document.getElementById(id).replaceChildren();
         }
     }
@@ -305,21 +306,34 @@ window.handleAuthStateChanged = function(user) {
     POPULATE THE SUBJECT DROPDOWN
 */
 
-function populateSubjects() {
-
-    const dropdown = document.getElementById("subject-select");
-
-    subjects.forEach(subject => {
-
-        const option = document.createElement("option");
-
-        option.value = subject;
-        option.textContent = subject;
-
-        dropdown.appendChild(option);
-    });
+function subjectIcon(subject) {
+    let category='language', mark='Aa';
+    if (/Algebra|Calculus|Geometry|Statistics|Trigonometry|SAT|PAA/.test(subject)) {category='math';mark='∑';}
+    else if (/Computer|Makerspace/.test(subject)) {category='technology';mark='</>';}
+    else if (/Biology|Science|Chemistry|Physics|Medicine|Anatomy/.test(subject)) {category='science';mark='⚗︎';}
+    else if (/History|Historia|Civismo|Derecho|Psychology|Socioeconómica|Geography/.test(subject)) {category='humanities';mark='◎';}
+    else if (/Business|Accounting|Marketing|Finance|economics/.test(subject)) {category='business';mark='$';}
+    else if (/Computer|Makerspace/.test(subject)) {category='technology';mark='</>';}
+    else if (/Art/.test(subject)) {category='art';mark='✎';}
+    else if (/Research|Seminar/.test(subject)) {category='research';mark='⌕';}
+    const icon=document.createElement('span');icon.className='subject-doodle subject-doodle-'+category;icon.textContent=mark;icon.setAttribute('aria-hidden','true');return icon;
 }
-
+function populateSubjects() {
+    const list=document.getElementById('subject-checklist');list.replaceChildren();
+    for(const subject of subjects) {
+        const row=document.createElement('label');row.className='notebook-subject';
+        const input=document.createElement('input');input.type='radio';input.name='search-subject';input.value=subject;input.required=true;
+        const label=document.createElement('span');label.textContent=subject;
+        row.append(input,subjectIcon(subject),label);list.appendChild(row);
+    }
+}
+document.getElementById('subject-search').addEventListener('input',event=>{
+    const term=event.target.value.trim().toLocaleLowerCase();let visible=0;
+    for(const row of document.querySelectorAll('#subject-checklist .notebook-subject')) {
+        const input=row.querySelector('input');row.hidden=!input.value.toLocaleLowerCase().includes(term);input.disabled=row.hidden;if(row.hidden)input.checked=false;else visible++;
+    }
+    document.getElementById('subject-search-empty').classList.toggle('hidden',visible>0);
+});
 
 /*
     SCREEN 1 → SCREEN 2
@@ -333,7 +347,7 @@ document
 
         event.preventDefault();
 
-        selectedSubject = document.getElementById("subject-select").value;
+        selectedSubject = document.querySelector('input[name="search-subject"]:checked')?.value || "";
 
         if (!selectedSubject) {
             return;
@@ -880,7 +894,8 @@ function renderTutorSubjects() {
                 selectedTutorSubjects.has(subject)
             );
 
-            button.textContent = subject;
+            const subjectText=document.createElement("span");subjectText.textContent=subject;
+        button.append(subjectIcon(subject),subjectText);
 
             button.addEventListener("click", () => {
 
@@ -1783,6 +1798,7 @@ async function loadMyApplications() {
     container.innerHTML = "Loading your applications...";
 
     showScreen("application-status-screen");
+    mountStudentProfileEditor(document.getElementById("student-profile-editor"), "profile-student");
 
     try {
 
@@ -2153,6 +2169,38 @@ function editTutorApplication(application) {
     showScreen("signup-screen");
 }
 
+async function mountStudentProfileEditor(root, prefix, onState = () => {}) {
+    const user = window.currentUser;
+    const alive = () => window.currentUser === user && root.isConnected;
+    root.innerHTML = `<details class="student-details" open><summary>Your student details · edit</summary>
+        <p class="input-hint">Save your first name, last name and grade before booking. These details are shared with the tutor when you send a request. Changes apply to future requests.</p>
+        <form class="student-details-form"><fieldset disabled><div class="student-details-grid">
+            <div><label for="${prefix}-first">First name</label><input id="${prefix}-first" name="firstName" autocomplete="given-name" required maxlength="50"></div>
+            <div><label for="${prefix}-last">Last name</label><input id="${prefix}-last" name="lastName" autocomplete="family-name" required maxlength="70"></div>
+            <div><label for="${prefix}-grade">Grade</label><select id="${prefix}-grade" name="grade" required><option value="">Choose grade</option><option value="9">Grade 9</option><option value="10">Grade 10</option><option value="11">Grade 11</option><option value="12">Grade 12</option></select></div>
+        </div><button class="button button-blue" type="submit">Save student details</button></fieldset><p class="student-details-feedback" role="status">Loading your details…</p></form></details>`;
+    onState(false);
+    const form=root.querySelector('form'), fields=root.querySelector('fieldset'), feedback=root.querySelector('[role="status"]'), details=root.querySelector('details'), summary=root.querySelector('summary');
+    try {
+        const profile = await window.getStudentProfile(); if(!alive())return;
+        for(const key of ['firstName','lastName','grade'])form.elements[key].value=profile?.[key]||'';
+        fields.disabled=false;feedback.textContent='';
+        if(profile?.firstName&&profile?.lastName&&profile?.grade){details.open=false;summary.textContent=profile.firstName+' '+profile.lastName+' · Grade '+profile.grade+' · edit';onState(true);}
+    } catch (_) { if(alive()){feedback.textContent='Couldn’t load your details. Reopen Profile or this tutor page to retry.';}return; }
+    form.addEventListener('input',()=>{onState(false);feedback.textContent='Save your changes before sending a session request.';});
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();fields.disabled=true;
+        const values=Object.fromEntries(['firstName','lastName','grade'].map(key=>[key,form.elements[key].value]));
+        try {
+            const saved=await window.saveStudentProfile(values);if(!alive())return;
+            for(const key of ['firstName','lastName','grade'])form.elements[key].value=saved[key];
+            summary.textContent=saved.firstName+' '+saved.lastName+' · Grade '+saved.grade+' · edit';
+            feedback.textContent='Student details saved. You can edit them here or under Profile.';onState(true);
+        } catch(error){if(alive())feedback.textContent=error.message||'Couldn’t save your details. Try again.';}
+        finally{if(alive())fields.disabled=false;}
+    });
+}
+
 function schoolDate(date = new Date()) {
     const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Monterrey",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
     const part = type => parts.find(item => item.type === type).value;
@@ -2165,7 +2213,8 @@ function addSessionRequestForm(tutor) {
     const container = document.getElementById("session-request-container");
     if (!tutor.userId) { container.innerHTML = "<p>Scheduling for this tutor will be available after the school reviewer updates their profile.</p>"; return; }
     if (tutor.userId === window.currentUser.uid) { container.innerHTML = '<p>This is your profile. Open <button class="text-button" onclick="openMySessions()">My Sessions</button> to review requests.</p>'; return; }
-    container.innerHTML = `<p class="input-hint">One student per booking · one hour · request up to 60 days ahead. Tutor contact details stay private until acceptance. Your school account name and email are shared privately with the tutor. Check My Sessions for updates.</p>
+    container.innerHTML = `<p class="input-hint">One student per booking · one hour · request up to 60 days ahead. Tutor contact details stay private until acceptance. Your saved full name, grade and school email are shared privately with the tutor. Check My Sessions for updates.</p>
+        <div id="booking-student-editor"></div>
         <form id="session-request-form" class="booking-form">
             <div class="booking-grid">
                 <div class="form-field"><label for="booking-subject">Subject</label><select id="booking-subject" required>${tutor.subjects.map(value => '<option value="' + escapeHTML(value) + '">' + escapeHTML(subjectLabel(value)) + '</option>').join('')}</select></div>
@@ -2184,20 +2233,23 @@ function addSessionRequestForm(tutor) {
     const date = document.getElementById("booking-date"), times = document.getElementById("booking-time");
     mountBookingCalendar(tutor, date, times);
     const form = document.getElementById("session-request-form");
+    const requestButton=form.querySelector('button[type="submit"]');
+    let studentReady=false, sendingRequest=false;
+    mountStudentProfileEditor(document.getElementById("booking-student-editor"),"booking-student",ready=>{studentReady=ready;requestButton.disabled=!ready||sendingRequest;});
     form.addEventListener("submit", async event => {
         event.preventDefault();
         const button = form.querySelector('button[type="submit"]'), feedback = document.getElementById("booking-feedback");
-        if (button.disabled) return;
+        if (button.disabled || sendingRequest) return;
         if (!times.value) { feedback.textContent = "Choose an available time."; return; }
         const user = window.currentUser;
-        button.disabled = true; feedback.textContent = "Sending your request…";
+        sendingRequest=true; button.disabled = true; feedback.textContent = "Sending your request…";
         try {
             await window.requestTutoringSession({tutorId:tutor.id,date:date.value,time:times.value,subject:document.getElementById("booking-subject").value,format:document.getElementById("booking-format").value,topic:document.getElementById("booking-topic").value});
             if (window.currentUser !== user) return;
             document.getElementById("session-view").value = "student";
             openMySessions("Request sent. Wait for the tutor’s acceptance before meeting.");
         } catch(error) { if (window.currentUser === user) feedback.textContent = error.message || "We couldn’t send your request. Please try again."; }
-        finally { button.disabled = false; }
+        finally { sendingRequest=false; button.disabled = !studentReady; }
     });
 }
 
@@ -2338,6 +2390,7 @@ function renderMySessions() {
         const status = !future && session.status === "pending" ? "Expired request" : !future && session.status === "accepted" ? "Past session" : {pending:"Awaiting tutor approval",accepted:"Confirmed",declined:"Declined",cancelled:"Cancelled"}[session.status] || session.status;
         const card = document.createElement("article"); card.className = "profile-card session-card";
         card.innerHTML = `<div class="session-heading"><h3>${escapeHTML(subjectLabel(session.subject))} with ${escapeHTML(asTutor ? session.studentName : session.tutorName)}</h3><span class="session-status status-${escapeHTML(session.status)}">${escapeHTML(status)}</span></div>
+            ${asTutor && session.studentGrade ? '<p class="input-hint">Grade ' + escapeHTML(session.studentGrade) + '</p>' : ''}
             ${asTutor ? '<p class="input-hint">School account: ' + escapeHTML(session.studentEmail) + '</p>' : ''}
             <p><strong>${escapeHTML(formatSessionTime(session))}</strong> · 1 hour · Tampico time</p>
             <p>${escapeHTML(session.format)} · ${session.rateType === "paid" ? 'MXN ' + escapeHTML(session.hourlyRate) + ' for this hour' : 'Free tutoring'}</p>

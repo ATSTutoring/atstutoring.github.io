@@ -343,6 +343,27 @@ window.makeSchoolSlot = function (date, time) {
     return {start, day: schoolDays[local.getUTCDay()], time};
 };
 
+function validStudentDetails(data) {
+    return typeof data?.firstName === 'string' && data.firstName.trim().length > 0 && data.firstName.trim().length <= 50
+        && typeof data?.lastName === 'string' && data.lastName.trim().length > 0 && data.lastName.trim().length <= 70
+        && ['9','10','11','12'].includes(data.grade);
+}
+window.getStudentProfile = async function () {
+    const user=auth.currentUser;
+    if(!isSchoolUser(user)) throw new Error('Sign in with your ATS account first.');
+    return (await getDocFromServer(doc(db,'studentProfiles',user.uid))).data() || null;
+};
+window.saveStudentProfile = async function (details) {
+    const user=auth.currentUser;
+    if(!isSchoolUser(user)) throw new Error('Sign in with your ATS account first.');
+    if(!validStudentDetails(details)) throw new Error('Enter your first name, last name and grade (9–12).');
+    const profile={firstName:details.firstName.trim(),lastName:details.lastName.trim(),grade:details.grade};
+    await runTransaction(db,async transaction=>{
+        transaction.set(doc(db,'studentProfiles',user.uid),{...profile,updatedAt:serverTimestamp()});
+    });
+    return profile;
+};
+
 window.requestTutoringSession = async function ({tutorId, date, time, subject, format, topic}) {
     const user = auth.currentUser;
     if (!isSchoolUser(user)) throw new Error("Sign in with your ATS account first.");
@@ -352,6 +373,8 @@ window.requestTutoringSession = async function ({tutorId, date, time, subject, f
     if (topic.length < 10 || topic.length > 500) throw new Error("Describe what you need help with in 10–500 characters.");
     const id = tutorId + "_" + start.getTime() + "_" + user.uid;
     return runTransaction(db, async transaction => {
+        const student = (await transaction.get(doc(db, "studentProfiles", user.uid))).data();
+        if (!validStudentDetails(student)) throw new Error("Save your first name, last name and grade before booking.");
         const tutor = (await transaction.get(doc(db, "tutors", tutorId))).data();
         const ref = doc(db, "sessionRequests", id);
         const previous = await transaction.get(ref);
@@ -363,7 +386,8 @@ window.requestTutoringSession = async function ({tutorId, date, time, subject, f
         if (previous.exists()) throw new Error("You already requested this time. Check My sessions or choose another time.");
         transaction.set(ref, {
             tutorId, tutorUid: tutor.userId, studentUid: user.uid,
-            studentName: (user.displayName || user.email.split("@")[0]).slice(0,120),
+            studentName: student.firstName + " " + student.lastName,
+            studentFirstName: student.firstName, studentLastName: student.lastName, studentGrade: student.grade,
             studentEmail: user.email.toLowerCase(),
             tutorName: tutor.firstName + " " + tutor.lastName,
             subject, format, topic, startAt: Timestamp.fromDate(start),

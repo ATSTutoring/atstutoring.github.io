@@ -136,6 +136,19 @@ service cloud.firestore {
 
 
 
+    function validStudentProfile(data) {
+      return data.keys().hasOnly(['firstName','lastName','grade','updatedAt'])
+        && data.firstName is string && data.firstName.size() > 0 && data.firstName.size() <= 50
+        && data.lastName is string && data.lastName.size() > 0 && data.lastName.size() <= 70
+        && data.firstName.matches('.*\\S.*') && data.lastName.matches('.*\\S.*')
+        && data.grade in ['9','10','11','12'] && data.updatedAt == request.time;
+    }
+    match /studentProfiles/{uid} {
+      allow get: if schoolUser() && uid == request.auth.uid;
+      allow create, update: if schoolUser() && uid == request.auth.uid && validStudentProfile(request.resource.data);
+      // Students edit only their own details. Tutors receive a snapshot through a session request.
+    }
+
     function activeSlot(data) {
       let tutor = get(/databases/$(database)/documents/tutors/$(data.tutorId)).data;
       let local = data.startAt - duration.value(6, 'h');
@@ -172,12 +185,14 @@ service cloud.firestore {
     }
     function validSession(data, id) {
       let tutor = get(/databases/$(database)/documents/tutors/$(data.tutorId)).data;
+      let student = get(/databases/$(database)/documents/studentProfiles/$(request.auth.uid)).data;
       return data.keys().hasOnly(['tutorId','tutorUid','studentUid','studentName','studentEmail','tutorName',
           'subject','format','topic','startAt','status','meetingDetails','tutorContactEmail','tutorContactPhone',
-          'rateType','hourlyRate','createdAt','updatedAt'])
+          'rateType','hourlyRate','createdAt','updatedAt','studentFirstName','studentLastName','studentGrade'])
         && data.studentUid == request.auth.uid && data.tutorUid != request.auth.uid
         && data.studentEmail == request.auth.token.email.lower()
-        && data.studentName is string && data.studentName.size() > 0 && data.studentName.size() <= 120
+        && data.studentFirstName == student.firstName && data.studentLastName == student.lastName
+        && data.studentGrade == student.grade && data.studentName == student.firstName + ' ' + student.lastName
         && data.tutorName == tutor.firstName + ' ' + tutor.lastName
         && data.startAt is timestamp && data.startAt > request.time && data.startAt <= request.time + duration.value(60, 'd')
         && id == data.tutorId + '_' + string(data.startAt.toMillis()) + '_' + request.auth.uid

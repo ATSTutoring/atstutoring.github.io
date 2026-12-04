@@ -2970,3 +2970,42 @@ main > .screen:not(#home-screen) {
  .calendar-month { gap: 5px; }
  .calendar-weekday { font-size: 12px; }
 }
+
+/* A school notebook, rather than another stack of subject cards. */
+#subject-screen > .form-container { width: min(calc(100% - 40px),1180px); }
+.subject-notebook, #tutor-subject-options { position: relative; margin: 22px 0; padding: 20px 20px 20px 48px; border: 1px solid #cad4df; border-radius: 3px; background: #fff; box-shadow: 3px 4px 0 #e4e9ee; }
+.subject-notebook::before, #tutor-subject-options::before { content: ''; position: absolute; left: 13px; top: 30px; bottom: 16px; width: 9px; background: radial-gradient(circle,#c3ccd6 2px,transparent 3px) 0 0 / 9px 40px; }
+.subject-notebook::after, #tutor-subject-options::after { content: ''; position: absolute; left: 35px; top: 0; bottom: 0; width: 1px; background: #e9a3ac; }
+.subject-notebook legend { padding: 0 10px; font-family: Georgia,serif; font-size: 21px; color: #334e6d; }
+.notebook-subjects, #tutor-subject-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 20px; }
+#subject-form .notebook-subject, #tutor-subject-options .subject-option { display: grid; grid-template-columns: 18px 28px minmax(0,1fr); gap: 9px; align-items: center; min-height: 66px; padding: 12px 3px; margin: 0; border: 0; border-bottom: 1px solid #dce7f3; border-radius: 0; background: transparent; color: #263c53; font-size: 15px; line-height: 1.45; font-weight: 500; text-align: left; cursor: pointer; }
+#subject-form .notebook-subject[hidden] { display: none; }
+#subject-form .notebook-subject input { appearance: none; width: 17px; height: 17px; min-height: 17px; max-height: 17px; padding: 0; margin: 0; border: 1.5px solid #7990a8; border-radius: 2px; background: white; }
+#subject-form .notebook-subject input:checked { background: #32699e; border-color: #32699e; }
+#subject-form .notebook-subject input:checked::after { content: '✓'; display: block; text-align: center; color: white; font-size: 13px; line-height: 15px; }
+#subject-form .notebook-subject:has(input:checked), #tutor-subject-options .subject-option.selected { background: #edf4fc; color: #244d79; }
+#subject-form .notebook-subject:hover, #tutor-subject-options .subject-option:hover { background: #f4f7fb; }
+#tutor-subject-options .subject-option::before { content: ''; width: 17px; height: 17px; border: 1.5px solid #7990a8; border-radius: 2px; }
+#tutor-subject-options .subject-option.selected::before { content: '✓'; text-align: center; line-height: 15px; color: white; background: #32699e; border-color: #32699e; }
+.subject-doodle { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; font-size: 19px; line-height: 1; font-weight: 700; font-family: Georgia,serif; }
+.subject-doodle-math { background: #ffed9c; color: #795a00; }
+.subject-doodle-language, .subject-doodle-research { background: #e5eaf9; color: #455d95; font-size: 15px; }
+.subject-doodle-science { background: #dff1df; color: #3a7044; }
+.subject-doodle-humanities { background: #f9e2d1; color: #96582b; }
+.subject-doodle-business { background: #deeee8; color: #3c6a59; }
+.subject-doodle-technology { background: #e1edf5; color: #326181; font-size: 13px; }
+.subject-doodle-art { background: #f5dfe7; color: #943954; }
+.notebook-subject input:focus-visible, .subject-option:focus-visible { outline: 3px solid #c83948; outline-offset: 3px; }
+.student-details { border: 1px solid #c4d2e2; border-radius: 10px; padding: 18px; margin: 22px 0; background: #f9fbfd; }
+.student-details summary { cursor: pointer; color: #285989; font-size: 16px; font-weight: 700; }
+.student-details .input-hint { margin: 14px 0; }
+.student-details fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.student-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.student-details-grid label { display: block; font-size: 14px; font-weight: 700; margin-bottom: 7px; }
+.student-details-grid input, .student-details-grid select { width: 100%; padding: 12px; border: 1px solid #bccdde; border-radius: 7px; background: #fff; color: var(--text); font: inherit; }
+.student-details-form .button { margin-top: 18px; }
+.student-details-feedback { font-size: 14px; line-height: 1.6; margin-top: 12px; }
+.tutor-profile-section-title { margin: 30px 0 18px; color: #285989; font-size: 23px; }
+@media(max-width:950px) { .notebook-subjects, #tutor-subject-options { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:580px) { .notebook-subjects, #tutor-subject-options { grid-template-columns: minmax(0,1fr); } .student-details-grid { grid-template-columns: 1fr; } .subject-notebook, #tutor-subject-options { padding-right: 12px; } }
+#subject-screen > .form-container { margin-top: 32px; border: 0; box-shadow: none; background: transparent; }

@@ -11,7 +11,7 @@
         content="Find academic support and connect with student tutors in the ATS community."
     >
 
-    <link rel="stylesheet" href="style.css?v=20261201-calendar">
+    <link rel="stylesheet" href="style.css?v=20261204-notebook">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -166,14 +166,16 @@
 
     <div class="form-container">
 
-        <div class="step-label">YOUR ATS TUTOR PROFILE</div>
+        <div class="step-label">YOUR ATS PROFILE</div>
 
-        <h2>Your tutor profile</h2>
+        <h2>Your profile</h2>
 
         <p class="section-description">
-            View your application, check its approval, and edit your tutor details.
+            Edit your student details, or manage your tutor application below.
         </p>
 
+        <div id="student-profile-editor"></div>
+        <h3 class="tutor-profile-section-title">Tutor application</h3>
         <div id="application-status-content">
             Loading your applications...
         </div>
@@ -309,11 +311,9 @@
 
                 <form id="subject-form">
 
-                    <label for="subject-select">Choose your subject</label>
-
-                    <select id="subject-select" required>
-                        <option value="">Select a subject...</option>
-                    </select>
+                    <label for="subject-search">Find a subject</label>
+                    <input id="subject-search" type="search" placeholder="Search by subject…" autocomplete="off">
+                    <fieldset class="subject-notebook"><legend>Choose one subject</legend><div id="subject-checklist" class="notebook-subjects"></div><p id="subject-search-empty" class="hidden">No matching subjects. Try another search.</p></fieldset>
 
                     <p class="input-hint">
                         Don't see your subject? Let us know so we can
@@ -1154,7 +1154,7 @@
         <span>Supporting our community, one student at a time.</span>
         <div class="footer-notices">
             <p><strong>Tutoring notice:</strong> ATS Tutoring connects students with school-approved tutors. Tutoring provides additional academic support; accuracy, grades, and results are not guaranteed. Follow school conduct and academic-integrity rules. Report concerns through Help / Report an issue.</p>
-            <details><summary>Privacy notice · How your information is used</summary><p>This student-run website uses Google sign-in and Firebase to store school account details, tutor applications, profiles and session requests. Signed-in ATS users can see tutor profiles, including a photo if the tutor opts in. Applications are accessible to their owner and the configured school reviewer. Session details and any shared tutor contact information are visible to the participants; account administrators can access stored data to maintain the service.</p><p>Application alerts and Help reports are sent through a dedicated Google Apps Script account. Report emails omit your account name and email, but a private account-linked record limits spam; reports are not fully anonymous. Avoid including sensitive information. To request a correction or deletion, contact <a href="mailto:79512@ats.edu.mx">79512@ats.edu.mx</a>. This summary describes the current pilot; school-approved privacy and retention arrangements should be confirmed before wider rollout.</p></details>
+            <details><summary>Privacy notice · How your information is used</summary><p>This student-run website uses Google sign-in and Firebase to store school account details, student first and last names and grade, tutor applications, profiles and session requests. Student profiles are private to their owner; a snapshot of your full name and grade is shared with a tutor when you request a session. Signed-in ATS users can see tutor profiles, including a photo if the tutor opts in. Applications are accessible to their owner and the configured school reviewer. Session details and any shared tutor contact information are visible to the participants; account administrators can access stored data to maintain the service.</p><p>Application alerts and Help reports are sent through a dedicated Google Apps Script account. Report emails omit your account name and email, but a private account-linked record limits spam; reports are not fully anonymous. Avoid including sensitive information. To request a correction or deletion, contact <a href="mailto:79512@ats.edu.mx">79512@ats.edu.mx</a>. This summary describes the current pilot; school-approved privacy and retention arrangements should be confirmed before wider rollout.</p></details>
         </div>
     </footer>
 
@@ -1169,9 +1169,9 @@
         </form>
     </dialog>
 
-    <script type="module" src="firebase.js?v=20261201-calendar"></script>
-    <script src="booking-calendar.js?v=20261201-calendar"></script>
-    <script src="script.js?v=20261201-calendar"></script>
+    <script type="module" src="firebase.js?v=20261204-notebook"></script>
+    <script src="booking-calendar.js?v=20261204-notebook"></script>
+    <script src="script.js?v=20261204-notebook"></script>
 
 </body>
 </html>
