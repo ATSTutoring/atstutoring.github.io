@@ -10,7 +10,7 @@ getDocsFromServer:async q=>({docs:[...db].filter(([key])=>key.startsWith((typeof
 onSnapshot:(q,cb)=>{listeners.push(q);cb({docs:[]});return()=>listeners.pop();},runTransaction:(_,work)=>{const job=tail.then(async()=>{let wrote=false,writes=[];const result=await work({get:async key=>{assert.equal(wrote,false,'all transaction reads precede writes');return snap(key);},set:(key,data)=>{wrote=true;writes.push(()=>db.set(key.path || key,clone(data)));},update:(key,data)=>{wrote=true;writes.push(()=>db.set(key,{...db.get(key),...clone(data)}));},delete:key=>{wrote=true;writes.push(()=>db.delete(key));}});writes.forEach(f=>f());return result;});tail=job.catch(()=>{});return job;}};
 const ctx=vm.createContext(context);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'..','firebase.js'),'utf8').replace(/import\s*\{[^}]+\}\s*from\s*"[^"]+";\s*/g,''),ctx);
 const api=ctx.window;const application={firstName:'Test',lastName:'Tutor',grade:'11',bio:'I help students with biology.',subjects:['Biology'],formats:['Online'],rateType:'free',hourlyRate:null,maxStudents:2,availability:Object.fromEntries(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>[d,['7:00 PM','3:00 PM']])),contactMethod:'School email',shareSchoolEmail:true,contactConsent:true,contactPhone:null,profilePhotoURL:null};
-async function login(uid){auth.currentUser=makeUser(uid);await observer(auth.currentUser);}
+async function login(uid){auth.currentUser=makeUser(uid);await observer(auth.currentUser);if(!db.has('studentProfiles/'+uid))await api.saveStudentProfile({firstName:'Test',lastName:uid,grade:'11'});}
 const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
 (async()=>{
  await login('tutor'); await api.submitTutorApplication(application);
@@ -18,11 +18,20 @@ const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
  await login('reviewer');await api.updateTutorApplicationDecision('tutor',{Biology:'approved'});
  assert.equal(db.get('tutors/tutor').userId,'tutor'); assert.equal('contactEmail' in db.get('tutors/tutor'),false);
  await login('student');
+ await assert.rejects(api.saveStudentProfile({firstName:'Test',lastName:'',grade:'11'}),/first name/);
+ await assert.rejects(api.saveStudentProfile({firstName:'Test',lastName:'Student',grade:'5'}),/grade/);
  assert.equal(api.makeSchoolSlot(future,'7:00 PM').start.getUTCHours(),1,'evening timezone works across UTC midnight');
  assert.throws(()=>api.makeSchoolSlot(future,'13:00 PM'),/available/);
  await assert.rejects(api.submitTutorApplication(application,'tutor'),/own/);
  const request={tutorId:'tutor',date:future,time:'7:00 PM',subject:'Biology',format:'Online',topic:'I need help understanding cell division.'};
- const id=await api.requestTutoringSession(request);assert.equal(db.get('sessionRequests/'+id).tutorContactEmail,null);
+ db.delete('studentProfiles/student');
+ await assert.rejects(api.requestTutoringSession(request),/first name/);
+ await api.saveStudentProfile({firstName:'Avery',lastName:'Student',grade:'10'});
+ const id=await api.requestTutoringSession(request);
+ assert.equal(db.get('sessionRequests/'+id).studentName,'Avery Student');
+ assert.equal(db.get('sessionRequests/'+id).studentGrade,'10');
+ await api.saveStudentProfile({firstName:'Avery',lastName:'Changed',grade:'11'});
+ assert.equal(db.get('sessionRequests/'+id).studentLastName,'Student','editing profile does not rewrite existing requests');assert.equal(db.get('sessionRequests/'+id).tutorContactEmail,null);
  await assert.rejects(api.requestTutoringSession(request),/already/);
  await assert.rejects(api.decideSessionRequest(id,'accepted','Online room link'),/Only/);
  await login('other');await assert.rejects(api.decideSessionRequest(id,'cancelled'),/not yours/);
