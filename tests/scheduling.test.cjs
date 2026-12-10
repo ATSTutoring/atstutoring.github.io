@@ -9,7 +9,7 @@ const context={console,Date,Timestamp,alert(){},window:{handleAuthStateChanged()
 getDocsFromServer:async q=>({docs:[...db].filter(([key])=>key.startsWith((typeof q==='string'?q:q[0])+'/')).map(([key])=>({...snap(key),id:key.split('/')[1]}))}),
 onSnapshot:(q,cb)=>{listeners.push(q);cb({docs:[]});return()=>listeners.pop();},runTransaction:(_,work)=>{const job=tail.then(async()=>{let wrote=false,writes=[];const result=await work({get:async key=>{assert.equal(wrote,false,'all transaction reads precede writes');return snap(key);},set:(key,data)=>{wrote=true;writes.push(()=>db.set(key.path || key,clone(data)));},update:(key,data)=>{wrote=true;writes.push(()=>db.set(key,{...db.get(key),...clone(data)}));},delete:key=>{wrote=true;writes.push(()=>db.delete(key));}});writes.forEach(f=>f());return result;});tail=job.catch(()=>{});return job;}};
 const ctx=vm.createContext(context);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'..','firebase.js'),'utf8').replace(/import\s*\{[^}]+\}\s*from\s*"[^"]+";\s*/g,''),ctx);
-const api=ctx.window;const application={firstName:'Test',lastName:'Tutor',grade:'11',bio:'I help students with biology.',subjects:['Biology'],formats:['Online'],rateType:'free',hourlyRate:null,maxStudents:2,availability:Object.fromEntries(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>[d,['7:00 PM','3:00 PM']])),contactMethod:'School email',shareSchoolEmail:true,contactConsent:true,contactPhone:null,profilePhotoURL:null};
+const api=ctx.window;const application={firstName:'Test',lastName:'Tutor',grade:'11',bio:'I help students with biology.',subjects:['Biology'],formats:['Online'],rateType:'free',hourlyRate:null,maxStudents:1,availability:Object.fromEntries(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>[d,['7:00 PM','3:00 PM']])),contactMethod:'School email',shareSchoolEmail:true,contactConsent:true,contactPhone:null,profilePhotoURL:null};
 async function login(uid){auth.currentUser=makeUser(uid);await observer(auth.currentUser);if(!db.has('studentProfiles/'+uid))await api.saveStudentProfile({firstName:'Test',lastName:uid,grade:'11'});}
 const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
 (async()=>{
@@ -62,6 +62,57 @@ const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
  await login('other');const conflict=await api.requestTutoringSession({...request,tutorId:'tutor-two'});
  await login('tutor-two');await assert.rejects(api.decideSessionRequest(conflict,'accepted','School online room B'),/already/);
  assert.equal(db.get('sessionRequests/'+conflict).status,'pending');
+ // Group capacity, matching, privacy, cancellation and reuse.
+ const groupApp={...application,maxStudents:2,subjects:['Biology','Chemistry'],formats:['Online','In person']};
+ await login('group-tutor');
+ await assert.rejects(api.submitTutorApplication({...groupApp,maxStudents:21}),/capacity/);
+ await assert.rejects(api.submitTutorApplication({...groupApp,maxStudents:0}),/capacity/);
+ await api.submitTutorApplication(groupApp);
+ await login('reviewer');await api.updateTutorApplicationDecision('group-tutor',{Biology:'approved',Chemistry:'approved'});
+ const groupRequest={...request,tutorId:'group-tutor',time:'3:00 PM'};
+ const members=[];
+ for(const uid of ['group-one','group-two','group-three']){await login(uid);members.push(await api.requestTutoringSession(groupRequest));}
+ await login('wrong-subject');const wrongSubject=await api.requestTutoringSession({...groupRequest,subject:'Chemistry'});
+ await login('wrong-format');const wrongFormat=await api.requestTutoringSession({...groupRequest,format:'In person'});
+ await login('group-tutor');
+ const groupRace=await Promise.allSettled(members.map(id=>api.decideSessionRequest(id,'accepted','https://meet.google.com/group-room')));
+ assert.equal(groupRace.filter(r=>r.status==='fulfilled').length,2,'concurrent approvals stop at tutor capacity');
+ const key=db.get('sessionRequests/'+members[0]).groupSlotId;
+ assert.equal(db.get('groupSlots/'+key).count,2);
+ assert.deepEqual(Object.keys(db.get('groupSlots/'+key)).sort(),['tutorId','tutorUid','startAt','subject','format','rateType','hourlyRate','capacity','count'].sort(),'shared availability contains no identities, contacts, requests or meeting link');
+ await assert.rejects(api.decideSessionRequest(wrongSubject,'accepted','Another room'),/full|different/);
+ await assert.rejects(api.decideSessionRequest(wrongFormat,'accepted','Another room'),/full|different/);
+ await login('new-student');await assert.rejects(api.requestTutoringSession(groupRequest),/full/);
+ await login('group-one');await api.decideSessionRequest(members[0],'cancelled');
+ assert.equal(db.get('groupSlots/'+key).count,1);assert.equal(db.get('sessionRequests/'+members[1]).status,'accepted');assert.equal(db.has('scheduleLocks/'+key),true);
+ await login('group-tutor');await api.decideSessionRequest(members[2],'accepted','https://example.com/ignored-new-link');
+ assert.equal(db.get('sessionRequests/'+members[2]).meetingDetails,'https://meet.google.com/group-room','later acceptances reuse private group meeting details');
+ assert.equal(db.get('groupSlots/'+key).count,2);
+ await login('group-two');await api.decideSessionRequest(members[1],'cancelled');
+ await login('group-three');await api.decideSessionRequest(members[2],'cancelled');
+ assert.equal(db.has('groupSlots/'+key),false);assert.equal(db.has('scheduleLocks/'+key),false,'last cancellation frees tutor hour');
+ await login('group-tutor');await api.decideSessionRequest(wrongSubject,'accepted','https://meet.google.com/new-subject');
+ assert.equal(db.get('groupSlots/'+key).subject,'Chemistry','empty hour can start a different group');
+ assert.equal(db.get('groupPrivate/'+key).meetingDetails,'https://meet.google.com/new-subject');
+ // New joiners use the group's original per-student price, even if the profile's price changes.
+ await login('group-tutor');await api.submitTutorApplication({...groupApp,rateType:'paid',hourlyRate:80},'group-tutor');
+ await login('price-joiner');const priceJoin=await api.requestTutoringSession({...groupRequest,subject:'Chemistry'});
+ assert.equal(db.get('sessionRequests/'+priceJoin).rateType,'free');
+ await login('group-tutor');await api.decideSessionRequest(priceJoin,'accepted','Ignored room');
+ assert.equal(db.get('groupSlots/'+key).count,2);
+ // Removing a tutor does not prevent students from releasing their own confirmed places.
+ await login('reviewer');await api.removeExistingTutor('group-tutor');
+ await login('price-joiner');await api.decideSessionRequest(priceJoin,'cancelled');
+ assert.equal(db.get('groupSlots/'+key).count,1);
+ await login('wrong-subject');await api.decideSessionRequest(wrongSubject,'cancelled');
+ assert.equal(db.has('groupSlots/'+key),false);
+ // An existing individual booking can still be cancelled without a group summary.
+ const legacyTime=api.makeSchoolSlot(future,'3:00 PM').start.getTime();
+ const legacyId='legacy-cancellation';
+ db.set('sessionRequests/'+legacyId,{...db.get('sessionRequests/'+id2),studentUid:'legacy-student',tutorUid:'legacy-tutor',startAt:new Timestamp(legacyTime),status:'accepted',groupSlotId:undefined});
+ for(const ownerUid of ['legacy-tutor','legacy-student'])db.set('scheduleLocks/'+ownerUid+'_'+legacyTime,{requestId:legacyId,tutorUid:'legacy-tutor',ownerUid,startAt:new Timestamp(legacyTime)});
+ await login('legacy-student');await api.decideSessionRequest(legacyId,'cancelled');
+ assert.equal(db.has('scheduleLocks/legacy-tutor_'+legacyTime),false);
  await login('reporter');
  await assert.rejects(api.submitHelpReport('Invalid','A valid test message.'),/category/);
  await assert.rejects(api.submitHelpReport('General help','short'),/characters/);
@@ -80,5 +131,5 @@ const future=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
  assert.equal(new Set(directory.map(t=>t.id)).size,directory.length,'multi-subject matches deduplicate tutors across query batches');
  assert.equal((await api.getTutorsForSubjects([])).length,0);
  const off=api.watchMySessions(()=>{},()=>{});assert.equal(listeners.length,2);off();assert.equal(listeners.length,0);
- console.log('PASS: report identity omission, authentication, validation, daily limits and reset; private contacts; ownership; immediate approved profile and subject edits without reviewer email; removed-account restriction; request validation; evening school time; duplicate requests; concurrent acceptance; cancellation and slot release; decline; live listener cleanup.');
+ console.log('PASS: group capacity and racing approvals, shared details, fixed group price, cancellation and slot reuse, private summaries, legacy cancellation; report identity omission, authentication, validation, daily limits and reset; private contacts; ownership; immediate approved profile and subject edits without reviewer email; removed-account restriction; request validation; evening school time; duplicate requests; concurrent acceptance; cancellation and slot release; decline; live listener cleanup.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
