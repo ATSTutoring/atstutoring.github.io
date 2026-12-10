@@ -237,7 +237,10 @@ window.handleAuthStateChanged = function(user) {
     const previousUser = window.currentUser;
     const identityChanged = previousUser?.uid !== user?.uid;
     window.currentUser = user || null;
-    if (identityChanged) resetTutorRegistration();
+    if (identityChanged) {
+        resetTutorRegistration();
+        document.getElementById("session-view").value = "student";
+    }
     updateGooglePhoto();
     updateHelpAuth();
     if (identityChanged && previousUser) { document.getElementById("help-report-form").reset(); document.getElementById("help-feedback").textContent = ""; }
@@ -1297,7 +1300,7 @@ function updateCapacity(amount) {
     let currentValue = Number(capacityInput.value) || 1;
 
     currentValue = Math.min(
-        50,
+        20,
         Math.max(1, currentValue + amount)
     );
 
@@ -1324,7 +1327,7 @@ capacityInput.addEventListener("change", () => {
 
     value = Math.round(value);
 
-    value = Math.max(1, Math.min(50, value));
+    value = Math.max(1, Math.min(20, value));
 
     capacityInput.value = value;
 
@@ -2162,7 +2165,7 @@ function editTutorApplication(application) {
     resetTutorRegistration();
     editingApplicationId = application.id;
     for (const [id, key] of [["tutor-first-name","firstName"],["tutor-last-name","lastName"],["tutor-grade","grade"],["tutor-bio","bio"],["tutor-max-students","maxStudents"],["tutor-hourly-rate","hourlyRate"],["tutor-phone","contactPhone"]]) {
-        document.getElementById(id).value = application[key] ?? (key === "maxStudents" ? 1 : "");
+        document.getElementById(id).value = key === "maxStudents" ? Math.min(20,Number(application[key])||1) : application[key] ?? "";
     }
     document.getElementById("bio-character-count").textContent = application.bio.length;
     (application.subjects || []).forEach(subject => selectedTutorSubjects.add(subjectLabel(subject)));
@@ -2224,7 +2227,7 @@ function addSessionRequestForm(tutor) {
     const container = document.getElementById("session-request-container");
     if (!tutor.userId) { container.innerHTML = "<p>Scheduling for this tutor will be available after the school reviewer updates their profile.</p>"; return; }
     if (tutor.userId === window.currentUser.uid) { container.innerHTML = '<p>This is your profile. Open <button class="text-button" onclick="openMySessions()">My Sessions</button> to review requests.</p>'; return; }
-    container.innerHTML = `<p class="input-hint">One student per booking · one hour · request up to 60 days ahead. Tutor contact details stay private until acceptance. Your saved full name, grade and school email are shared privately with the tutor. Check My Sessions for updates.</p>
+    container.innerHTML = `<p class="input-hint">One place per request · one-hour sessions · groups up to the tutor’s limit (maximum 20). Each student needs tutor approval. Tutor contact details stay private until acceptance. Your saved full name, grade and school email are shared privately with the tutor. Check My Sessions for updates.</p>
         <div id="booking-student-editor"></div>
         <form id="session-request-form" class="booking-form">
             <div class="booking-grid">
@@ -2233,6 +2236,7 @@ function addSessionRequestForm(tutor) {
                 <div class="form-field booking-native-field" hidden><label for="booking-date">Date (Tampico time)</label><input id="booking-date" type="date" min="${schoolDate()}" max="${schoolDate(new Date(Date.now()+60*86400000))}"></div>
                 <div class="form-field booking-native-field" hidden><label for="booking-time">Available start time</label><select id="booking-time" disabled><option value="">Choose a date first</option></select></div>
             </div>
+            <p id="booking-group-info" class="booking-group-info" role="status"></p>
             <div id="booking-calendar" class="booking-calendar" aria-label="Tutor availability calendar"></div>
             <p id="booking-selection" class="booking-selection" role="status">Choose an offered hour below. Times are in Tampico school time.</p>
             <div class="form-field"><label for="booking-topic">What would you like help with?</label><textarea id="booking-topic" required minlength="10" maxlength="500" rows="3" placeholder="For example: reviewing cell division for my biology exam."></textarea></div>
@@ -2271,7 +2275,20 @@ function mountBookingCalendar(tutor, dateInput, timeInput) {
     const user = window.currentUser;
     const minimum = schoolDate(), maximum = schoolDate(new Date(Date.now()+60*86400000));
     let anchor = minimum, view = 'week', version = 0;
-    const occupied = new Map();
+    const occupied = new Map(), groups = new Map();
+    let groupsLoaded=false;
+    const subjectInput=document.getElementById("booking-subject"), formatInput=document.getElementById("booking-format");
+    const groupInfo=document.getElementById("booking-group-info");
+    const stateFor = group => window.ATSCalendar.groupState(tutor,group);
+    function showSelectedGroup() {
+        const hour=dateInput.value&&timeInput.value?hoursFor(dateInput.value).find(hour=>hour.time===timeInput.value):null;
+        const group=hour?groups.get(hour.start):null;
+        subjectInput.disabled=Boolean(group);formatInput.disabled=Boolean(group);
+        if(group) {
+            subjectInput.value=group.subject;formatInput.value=group.format;
+            groupInfo.textContent="Join "+subjectLabel(group.subject)+" · "+group.format+" · "+stateFor(group).remaining+" places left. "+(group.rateType==="paid"?"MXN "+group.hourlyRate+" per student.":"Free tutoring.")+" The tutor will approve your request. Meeting details are shared privately after acceptance.";
+        } else groupInfo.textContent=hour?"No accepted group yet. The first accepted request sets this hour’s subject, format, meeting details and price per student.":"";
+    }
     const alive = () => window.currentUser === user && document.getElementById('booking-calendar') === panel;
     const element = (tag, className, text) => { const item = document.createElement(tag); if (className) item.className=className; if (text) item.textContent=text; return item; };
     const button = (text, label, action) => { const item=element('button','calendar-button',text); item.type='button'; item.setAttribute('aria-label',label); item.addEventListener('click',action); return item; };
@@ -2281,7 +2298,7 @@ function mountBookingCalendar(tutor, dateInput, timeInput) {
         timeInput.replaceChildren();
         const option=element('option','',hour.time); option.value=hour.time; timeInput.appendChild(option); timeInput.disabled=false;
         selection.textContent='Selected: '+cal.label(day,{weekday:'long',month:'short',day:'numeric',year:'numeric'})+' at '+hour.time+' · one hour · Tampico time';
-        render();
+        showSelectedGroup();render();
     }
     async function render() {
         const focusedLabel = panel.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
@@ -2295,14 +2312,19 @@ function mountBookingCalendar(tutor, dateInput, timeInput) {
         const toggle=button(view==='week'?'Monthly':'Weekly','Switch to '+(view==='week'?'monthly':'weekly')+' view',()=>{view=view==='week'?'month':'week';render();}); toggle.classList.add('calendar-toggle');
         toolbar.append(previous,heading,next,toggle);
         const content=element('div','calendar-content'); content.setAttribute('aria-live','polite');
-        const refresh=button('Refresh hours','Refresh booked hours',()=>{occupied.clear();render();}); refresh.classList.add('calendar-refresh');
+        const refresh=button('Refresh hours','Refresh booked hours',()=>{occupied.clear();groups.clear();groupsLoaded=false;render();}); refresh.classList.add('calendar-refresh');
         panel.replaceChildren(toolbar,content,refresh);
         content.textContent='Checking available hours…';
         const days=[];
         for(let day=start;day<=end;day=cal.addDays(day,1)) days.push(day);
         const offers=days.flatMap(day=>hoursFor(day));
-        const unknown=offers.filter(hour=>!occupied.has(hour.start));
         try {
+            if(!groupsLoaded) {
+                const loaded=await window.getTutorGroupSlots(tutor.id);
+                if(!alive()||current!==version)return;
+                loaded.forEach(group=>groups.set(group.startAt.toMillis(),group));groupsLoaded=true;
+            }
+            const unknown=offers.filter(hour=>!occupied.has(hour.start)&&!groups.has(hour.start));
             if(unknown.length) {
                 const booked=await window.getOccupiedTutorHours(tutor.userId,unknown.map(hour=>hour.start));
                 if(!alive()||current!==version)return;
@@ -2311,11 +2333,13 @@ function mountBookingCalendar(tutor, dateInput, timeInput) {
         } catch (_) { if(alive()&&current===version)content.textContent='We couldn’t check availability. Use Refresh hours to try again.'; return; }
         if(!alive()||current!==version)return;
         content.replaceChildren();
-        const available=day=>hoursFor(day).filter(hour=>!occupied.get(hour.start));
+        const joinable=hour=>groups.has(hour.start)?stateFor(groups.get(hour.start)).joinable:!occupied.get(hour.start);
+        const available=day=>hoursFor(day).filter(joinable);
         if(dateInput.value&&timeInput.value) {
             const selected=cal.offeredHours(tutor,dateInput.value,minimum,maximum).find(hour=>hour.time===timeInput.value);
-            if(!selected||occupied.get(selected.start)) { dateInput.value='';timeInput.replaceChildren();timeInput.disabled=true;selection.textContent='That hour is no longer available. Please choose another time.'; }
+            if(!selected||!joinable(selected)) { dateInput.value='';timeInput.replaceChildren();timeInput.disabled=true;selection.textContent='That hour is no longer available. Please choose another time.'; }
         }
+        showSelectedGroup();
         if(view==='month') {
             const grid=element('div','calendar-month');
             for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) grid.appendChild(element('span','calendar-weekday',day));
@@ -2335,14 +2359,21 @@ function mountBookingCalendar(tutor, dateInput, timeInput) {
         } else {
             let total=0;
             for(const day of days) {
-                const hours=available(day); if(!hours.length)continue; total+=hours.length;
+                const hours=hoursFor(day).filter(hour=>groups.has(hour.start)||!occupied.get(hour.start)); if(!hours.length)continue; total+=hours.length;
                 const section=element('section','calendar-day-hours');
                 section.appendChild(element('h5','',cal.label(day,{weekday:'long',month:'short',day:'numeric'})));
                 const row=element('div','calendar-hour-list');
                 for(const hour of hours) {
                     const item=button(hour.time,cal.label(day,{weekday:'long',month:'long',day:'numeric'})+' at '+hour.time,()=>pick(day,hour));
                     const selected=day===dateInput.value&&hour.time===timeInput.value;
-                    item.classList.add('calendar-hour'); item.setAttribute('aria-pressed',String(selected));row.appendChild(item);
+                    item.classList.add('calendar-hour'); item.setAttribute('aria-pressed',String(selected));
+                    const group=groups.get(hour.start);
+                    if(group) {
+                        const state=stateFor(group), detail=subjectLabel(group.subject)+' · '+group.format+' · '+(state.remaining?state.remaining+' places left':'Full');
+                        item.appendChild(element('small','calendar-group-label',detail));
+                        item.setAttribute('aria-label',item.getAttribute('aria-label')+' · '+detail);item.disabled=!state.joinable;item.classList.add('calendar-group-hour');
+                    }
+                    row.appendChild(item);
                 }
                 section.appendChild(row); content.appendChild(section);
             }
@@ -2406,6 +2437,7 @@ function renderMySessions() {
             <p><strong>${escapeHTML(formatSessionTime(session))}</strong> · 1 hour · Tampico time</p>
             <p>${escapeHTML(session.format)} · ${session.rateType === "paid" ? 'MXN ' + escapeHTML(session.hourlyRate) + ' for this hour' : 'Free tutoring'}</p>
             <div class="session-topic"><h4>Help requested</h4><p>${escapeHTML(session.topic)}</p></div>
+            ${session.status === "accepted" && session.groupSlotId ? '<p class="input-hint">Shared session · one subject, format and meeting. Other students cannot see your request or contact details.</p>' : ''}
             ${session.status === "accepted" ? '<h4>Meeting details</h4><p class="meeting-details">'+escapeHTML(session.meetingDetails)+'</p>' : ''}
             <div class="session-controls"></div><p class="session-action-feedback" role="status" aria-live="polite"></p>`;
         const controls = card.querySelector('.session-controls');
@@ -2453,7 +2485,14 @@ function renderMySessions() {
                 linkInput.addEventListener('input', () => drafts.set('call-link-' + session.id, linkInput.value));
                 controls.append(linkLabel,linkInput);
             }
+            const shared=mySessions.find(other=>other.id!==session.id&&other.status==='accepted'&&other.groupSlotId&&other.tutorUid===session.tutorUid&&other.startAt.toMillis()===session.startAt.toMillis());
+            if(shared) {
+                const note=document.createElement('p');note.className='input-hint';note.textContent='This hour has a group for '+subjectLabel(shared.subject)+' · '+shared.format+'. Accepted students use its existing meeting details and price. Different subjects or formats need another hour.';
+                controls.appendChild(note);label.hidden=true;input.hidden=true;
+                if(linkInput){linkInput.hidden=true;controls.querySelector('label[for="'+linkInput.id+'"]').hidden=true;}
+            }
             action('Accept request','accepted',()=> {
+                if(shared)return shared.meetingDetails;
                 if (!linkInput) return input.value;
                 try {
                     const url = new URL(linkInput.value.trim());

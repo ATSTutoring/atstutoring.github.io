@@ -11,7 +11,7 @@
         content="Find academic support and connect with student tutors in the ATS community."
     >
 
-    <link rel="stylesheet" href="style.css?v=20261210-multiple-subjects">
+    <link rel="stylesheet" href="style.css?v=20261210-groups">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -947,7 +947,7 @@
                                     name="maxStudents"
                                     value="1"
                                     min="1"
-                                    max="50"
+                                    max="20"
                                     required
                                 >
 
@@ -966,7 +966,7 @@
                         </div>
 
                         <p class="input-hint">
-                            Capacity can be 1–50 students. Website bookings currently reserve one student per hour; group scheduling is not yet available.
+                            Choose 1–20 students per hour. Each student requests one place and needs your approval. Accepted students share the same subject, format, meeting details and price per student.
                         </p>
 
                     </div>
@@ -1138,7 +1138,7 @@
             <button class="text-button" onclick="goHome()">Back to home</button>
             <p class="step-label">ATS TUTORING · YOUR SCHEDULE</p>
             <h2>My Sessions</h2>
-            <p class="section-description">Requests become confirmed only when the tutor accepts. All times are Tampico school time (UTC−06:00). Sessions last one hour.</p>
+            <p class="section-description">Requests become confirmed only when the tutor accepts. All times are Tampico school time (UTC−06:00). Sessions last one hour. New accepted sessions can become small groups; the tutor approves each student individually.</p>
             <div class="sessions-toolbar">
                 <label for="session-view">Show</label>
                 <select id="session-view"><option value="student">Sessions I requested</option><option value="tutor">Requests to me as a tutor</option></select>
@@ -1156,7 +1156,7 @@
         <span>Supporting our community, one student at a time.</span>
         <div class="footer-notices">
             <p><strong>Tutoring notice:</strong> ATS Tutoring connects students with school-approved tutors. Tutoring provides additional academic support; accuracy, grades, and results are not guaranteed. Follow school conduct and academic-integrity rules. Report concerns through Help / Report an issue.</p>
-            <details><summary>Privacy notice · How your information is used</summary><p>This student-run website uses Google sign-in and Firebase to store school account details, student first and last names and grade, tutor applications, profiles and session requests. Student profiles are private to their owner; a snapshot of your full name and grade is shared with a tutor when you request a session. Signed-in ATS users can see tutor profiles, including a photo if the tutor opts in. Applications are accessible to their owner and the configured school reviewer. Session details and any shared tutor contact information are visible to the participants; account administrators can access stored data to maintain the service.</p><p>Application alerts and Help reports are sent through a dedicated Google Apps Script account. Report emails omit your account name and email, but a private account-linked record limits spam; reports are not fully anonymous. Avoid including sensitive information. To request a correction or deletion, contact <a href="mailto:79512@ats.edu.mx">79512@ats.edu.mx</a>. This summary describes the current pilot; school-approved privacy and retention arrangements should be confirmed before wider rollout.</p></details>
+            <details><summary>Privacy notice · How your information is used</summary><p>This student-run website uses Google sign-in and Firebase to store school account details, student first and last names and grade, tutor applications, profiles and session requests. Student profiles are private to their owner; a snapshot of your full name and grade is shared with a tutor when you request a session. Signed-in ATS users can see tutor profiles, including a photo if the tutor opts in. Applications are accessible to their owner and the configured school reviewer. Signed-in ATS users can see group availability (subject, format, price and places left), but no student names or meeting links. Group members share the meeting details; each student’s request and tutor contact information remain private between that student and the tutor; account administrators can access stored data to maintain the service.</p><p>Application alerts and Help reports are sent through a dedicated Google Apps Script account. Report emails omit your account name and email, but a private account-linked record limits spam; reports are not fully anonymous. Avoid including sensitive information. To request a correction or deletion, contact <a href="mailto:79512@ats.edu.mx">79512@ats.edu.mx</a>. This summary describes the current pilot; school-approved privacy and retention arrangements should be confirmed before wider rollout.</p></details>
         </div>
     </footer>
 
@@ -1171,9 +1171,9 @@
         </form>
     </dialog>
 
-    <script type="module" src="firebase.js?v=20261210-multiple-subjects"></script>
-    <script src="booking-calendar.js?v=20261210-multiple-subjects"></script>
-    <script src="script.js?v=20261210-multiple-subjects"></script>
+    <script type="module" src="firebase.js?v=20261210-groups"></script>
+    <script src="booking-calendar.js?v=20261210-groups"></script>
+    <script src="script.js?v=20261210-groups"></script>
 
 </body>
 </html>

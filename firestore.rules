@@ -61,7 +61,7 @@ service cloud.firestore {
             && data.hourlyRate >= 1 && data.hourlyRate <= 10000))
         && data.availability is map
         && data.availability.size() > 0 && data.availability.size() <= 7
-        && data.maxStudents is int && data.maxStudents >= 1 && data.maxStudents <= 50
+        && data.maxStudents is int && data.maxStudents >= 1 && data.maxStudents <= 20
         && validContact(data)
         && (data.get('profilePhotoURL', null) == null
           || (data.profilePhotoURL is string
@@ -178,10 +178,10 @@ service cloud.firestore {
         && resource.data.startAt > request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'updatedAt', 'meetingDetails', 'tutorContactEmail', 'tutorContactPhone'
+          'status', 'updatedAt', 'meetingDetails', 'tutorContactEmail', 'tutorContactPhone', 'groupSlotId'
         ])
         && (acceptSession(resource.data, request.resource.data, id)
-          || closeSession(resource.data, request.resource.data));
+          || closeSession(resource.data, request.resource.data, id));
     }
     function validSession(data, id) {
       let tutor = get(/databases/$(database)/documents/tutors/$(data.tutorId)).data;
@@ -200,42 +200,141 @@ service cloud.firestore {
         && data.topic is string && data.topic.size() >= 10 && data.topic.size() <= 500
         && data.status == 'pending' && data.meetingDetails == ''
         && data.tutorContactEmail == null && data.tutorContactPhone == null
-        && data.rateType == tutor.rateType && data.hourlyRate == tutor.hourlyRate
+        && validSessionRate(data,tutor)
         && data.createdAt == request.time && data.updatedAt == request.time;
+    }
+    function groupChange(key) { return getAfter(/databases/$(database)/documents/groupChanges/$(key + '_' + request.auth.uid)).data; }
+    function slotCapacity(tutor) {
+      return tutor.get('maxStudents', 1) is int && tutor.maxStudents > 0
+        ? (tutor.maxStudents > 20 ? 20 : tutor.maxStudents) : 1;
+    }
+    function validGroupChange(data, key) {
+      let before = get(/databases/$(database)/documents/sessionRequests/$(data.sessionId)).data;
+      let after = getAfter(/databases/$(database)/documents/sessionRequests/$(data.sessionId)).data;
+      return data.keys().hasOnly(['sessionId','slotId','action','at']) && data.at == request.time
+        && data.slotId == lockId(before) && key == data.slotId + '_' + request.auth.uid
+        && after.updatedAt == request.time
+        && ((data.action == 'accept' && request.auth.uid == before.tutorUid
+            && before.status == 'pending' && after.status == 'accepted' && after.groupSlotId == data.slotId)
+          || (data.action == 'cancel' && request.auth.uid in [before.studentUid,before.tutorUid]
+            && before.status == 'accepted' && before.groupSlotId == data.slotId && after.status == 'cancelled'));
+    }
+    function groupMatches(group, session) {
+      return group.tutorId == session.tutorId && group.tutorUid == session.tutorUid && group.startAt == session.startAt
+        && group.subject == session.subject && group.format == session.format
+        && group.rateType == session.rateType && group.hourlyRate == session.hourlyRate;
+    }
+    function groupAcceptance(before, after, id) {
+      let key = lockId(before);
+      let change = groupChange(key);
+      let group = getAfter(/databases/$(database)/documents/groupSlots/$(key)).data;
+      return change.sessionId == id && change.action == 'accept' && change.at == request.time
+        && after.groupSlotId == key && groupMatches(group, after)
+        && getAfter(/databases/$(database)/documents/groupPrivate/$(key)).data.meetingDetails == after.meetingDetails
+        && getAfter(/databases/$(database)/documents/scheduleLocks/$(key)).data.groupSlotId == key
+        && getAfter(/databases/$(database)/documents/scheduleLocks/$(studentLockId(before))).data.requestId == id;
+    }
+    function groupCancellation(before, id) {
+      let key = lockId(before);
+      let change = groupChange(key);
+      let group = get(/databases/$(database)/documents/groupSlots/$(key)).data;
+      return change.sessionId == id && change.action == 'cancel' && change.at == request.time
+        && !existsAfter(/databases/$(database)/documents/scheduleLocks/$(studentLockId(before)))
+        && ((group.count == 1 && !existsAfter(/databases/$(database)/documents/groupSlots/$(key))
+            && !existsAfter(/databases/$(database)/documents/scheduleLocks/$(key)))
+          || (group.count > 1 && getAfter(/databases/$(database)/documents/groupSlots/$(key)).data.count == group.count - 1
+            && getAfter(/databases/$(database)/documents/scheduleLocks/$(key)).data.groupSlotId == key));
+    }
+    match /groupChanges/{key} {
+      allow create, update: if schoolUser() && validGroupChange(request.resource.data, key);
+      // Private transition receipts contain booking references; clients cannot read them.
+    }
+    function groupWrite(key, next, previousCount) {
+      let change = groupChange(key);
+      let session = getAfter(/databases/$(database)/documents/sessionRequests/$(change.sessionId)).data;
+      return next.keys().hasOnly(['tutorId','tutorUid','startAt','subject','format','rateType','hourlyRate','capacity','count'])
+        && change.at == request.time && change.slotId == key && groupMatches(next,session)
+        && ((change.action == 'accept' && session.status == 'accepted' && next.count == previousCount + 1
+            && next.capacity is int && next.capacity >= 1 && next.capacity <= 20
+            && next.count <= next.capacity && next.count <= slotCapacity(get(/databases/$(database)/documents/tutors/$(session.tutorId)).data))
+          || (change.action == 'cancel' && session.status == 'cancelled' && next.count == previousCount - 1 && next.count >= 1));
+    }
+    match /groupSlots/{key} {
+      // Availability summaries contain no student identity, request text, contacts or meeting links.
+      allow read: if schoolUser();
+      allow create: if schoolUser() && request.resource.data.capacity == slotCapacity(get(/databases/$(database)/documents/tutors/$(request.resource.data.tutorId)).data)
+        && groupWrite(key,request.resource.data,0);
+      allow update: if schoolUser() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count'])
+        && groupWrite(key,request.resource.data,resource.data.count);
+      allow delete: if schoolUser() && resource.data.count == 1
+        && groupChange(key).at == request.time && groupChange(key).action == 'cancel'
+        && groupChange(key).slotId == key
+        && get(/databases/$(database)/documents/sessionRequests/$(groupChange(key).sessionId)).data.groupSlotId == key
+        && getAfter(/databases/$(database)/documents/sessionRequests/$(groupChange(key).sessionId)).data.status == 'cancelled';
+    }
+    match /groupPrivate/{key} {
+      allow get: if schoolUser() && (resource == null || resource.data.tutorUid == request.auth.uid);
+      allow create, update: if schoolUser() && request.resource.data.keys().hasOnly(['tutorUid','meetingDetails'])
+        && request.resource.data.tutorUid == request.auth.uid
+        && !exists(/databases/$(database)/documents/groupSlots/$(key))
+        && groupChange(key).at == request.time && groupChange(key).action == 'accept'
+        && getAfter(/databases/$(database)/documents/sessionRequests/$(groupChange(key).sessionId)).data.meetingDetails == request.resource.data.meetingDetails;
+    }
+    function validSessionRate(data,tutor) {
+      let key = lockId(data);
+      return exists(/databases/$(database)/documents/groupSlots/$(key))
+        ? groupMatches(get(/databases/$(database)/documents/groupSlots/$(key)).data,data)
+        : (data.rateType == tutor.rateType && data.hourlyRate == tutor.hourlyRate);
     }
     function acceptSession(before, after, id) {
       return request.auth.uid == before.tutorUid && before.status == 'pending' && after.status == 'accepted'
         && activeSlot(after) && correctContacts(after)
         && after.meetingDetails is string && after.meetingDetails.size() >= 5 && after.meetingDetails.size() <= 250
-        && !exists(/databases/$(database)/documents/scheduleLocks/$(lockId(before)))
-        && !exists(/databases/$(database)/documents/scheduleLocks/$(studentLockId(before))) && lockHeld(after, id);
+        && !exists(/databases/$(database)/documents/scheduleLocks/$(studentLockId(before)))
+        && (!exists(/databases/$(database)/documents/scheduleLocks/$(lockId(before)))
+          || get(/databases/$(database)/documents/scheduleLocks/$(lockId(before))).data.get('groupSlotId','') == lockId(before))
+        && groupAcceptance(before,after,id);
     }
-    function closeSession(before, after) {
-      return after.meetingDetails == before.meetingDetails
+    function closeSession(before, after, id) {
+      return after.get('groupSlotId',null) == before.get('groupSlotId',null)
+        && after.meetingDetails == before.meetingDetails
         && after.tutorContactEmail == null && after.tutorContactPhone == null
         && ((request.auth.uid == before.tutorUid && before.status == 'pending' && after.status == 'declined')
           || (before.status in ['pending','accepted'] && after.status == 'cancelled'
-            && (before.status != 'accepted' || (!existsAfter(/databases/$(database)/documents/scheduleLocks/$(lockId(before)))
+            && (before.status != 'accepted' || (before.get('groupSlotId',null) != null && groupCancellation(before,id))
+            || (before.get('groupSlotId',null) == null && !existsAfter(/databases/$(database)/documents/scheduleLocks/$(lockId(before)))
               && !existsAfter(/databases/$(database)/documents/scheduleLocks/$(studentLockId(before)))))));
     }
     match /scheduleLocks/{key} {
       // Contains only a booking reference and time, never names, contact details, or the learning topic.
       allow get: if schoolUser();
-      allow create: if schoolUser() && validLock(request.resource.data, key);
-      allow delete: if schoolUser()
+      allow create: if schoolUser() && (request.resource.data.keys().hasAny(['groupSlotId'])
+        ? validGroupLock(request.resource.data,key) : validLock(request.resource.data, key));
+      allow delete: if schoolUser() && resource.data.get('groupSlotId',null) != null
+        && resource.data.groupSlotId == key && !existsAfter(/databases/$(database)/documents/groupSlots/$(key))
+        && groupChange(key).at == request.time && groupChange(key).action == 'cancel'
+        && get(/databases/$(database)/documents/sessionRequests/$(groupChange(key).sessionId)).data.groupSlotId == key
+        && getAfter(/databases/$(database)/documents/sessionRequests/$(groupChange(key).sessionId)).data.status == 'cancelled';
+      allow delete: if schoolUser() && resource.data.keys().hasAny(['requestId'])
         && request.auth.uid in [get(/databases/$(database)/documents/sessionRequests/$(resource.data.requestId)).data.studentUid, resource.data.tutorUid]
         && get(/databases/$(database)/documents/sessionRequests/$(resource.data.requestId)).data.status == 'accepted'
         && getAfter(/databases/$(database)/documents/sessionRequests/$(resource.data.requestId)).data.status == 'cancelled'
         && getAfter(/databases/$(database)/documents/sessionRequests/$(resource.data.requestId)).data.updatedAt == request.time;
     }
+    function validGroupLock(data,key) {
+      let group = getAfter(/databases/$(database)/documents/groupSlots/$(key)).data;
+      return data.keys().hasOnly(['groupSlotId','tutorUid','ownerUid','startAt'])
+        && data.groupSlotId == key && data.tutorUid == request.auth.uid && data.ownerUid == request.auth.uid
+        && key == group.tutorUid + '_' + string(group.startAt.toMillis())
+        && group.tutorUid == request.auth.uid && data.startAt == group.startAt;
+    }
     function validLock(data, key) {
       let session = getAfter(/databases/$(database)/documents/sessionRequests/$(data.requestId)).data;
       return data.keys().hasOnly(['requestId','tutorUid','ownerUid','startAt'])
-        && data.ownerUid in [session.tutorUid, session.studentUid]
+        && data.ownerUid == session.studentUid
         && data.tutorUid == request.auth.uid && key == data.ownerUid + '_' + string(session.startAt.toMillis())
         && data.startAt == session.startAt && data.tutorUid == session.tutorUid
-        && session.status == 'accepted' && session.updatedAt == request.time
-        && get(/databases/$(database)/documents/sessionRequests/$(data.requestId)).data.status == 'pending';
+        && session.status == 'accepted' && session.updatedAt == request.time;
     }
 
     match /mail/{applicationId} {

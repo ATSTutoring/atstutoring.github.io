@@ -19,5 +19,10 @@
             return start > now ? {time, start} : null;
         }).filter(Boolean).sort((a,b) => a.start-b.start);
     };
-    window.ATSCalendar = {addDays, weekStart, monthStart, shiftMonth, monthEnd, label, offeredHours};
+    const groupState = (tutor,group) => {
+        const capacity=Math.min(group.capacity,Math.max(1,Math.min(20,Number(tutor.maxStudents)||1)));
+        const remaining=Math.max(0,capacity-group.count);
+        return {remaining,capacity,joinable:remaining>0 && tutor.subjects.includes(group.subject) && tutor.formats.includes(group.format)};
+    };
+    window.ATSCalendar = {groupState,addDays, weekStart, monthStart, shiftMonth, monthEnd, label, offeredHours};
 })();

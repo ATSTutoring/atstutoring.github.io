@@ -101,6 +101,7 @@ window.submitTutorApplication = async function (applicationData, editingId = nul
     if (!Object.keys(availability).length) {
         throw new Error("Select at least one available time.");
     }
+    if (!Number.isInteger(applicationData.maxStudents) || applicationData.maxStudents < 1 || applicationData.maxStudents > 20) throw new Error("Choose a capacity from 1 to 20 students.");
     const contactMethod = applicationData.contactMethod || "";
     if (!["", "School email", "Phone number"].includes(contactMethod)) {
         throw new Error("Choose a valid contact method.");
@@ -373,6 +374,14 @@ window.saveStudentProfile = async function (details) {
     return profile;
 };
 
+const groupKey = session => session.tutorUid + "_" + session.startAt.toMillis();
+const groupCapacity = tutor => Math.max(1, Math.min(20, Number(tutor.maxStudents) || 1));
+function sameGroup(group, session) {
+    return group.tutorId === session.tutorId && group.subject === session.subject && group.format === session.format
+        && group.rateType === session.rateType && group.hourlyRate === session.hourlyRate;
+}
+window.getTutorGroupSlots = tutorId => readDocuments(query(collection(db, "groupSlots"), where("tutorId", "==", tutorId)));
+
 window.requestTutoringSession = async function ({tutorId, date, time, subject, format, topic}) {
     const user = auth.currentUser;
     if (!isSchoolUser(user)) throw new Error("Sign in with your ATS account first.");
@@ -392,6 +401,10 @@ window.requestTutoringSession = async function ({tutorId, date, time, subject, f
         if (!tutor.subjects.includes(subject) || !tutor.formats.includes(format) || !tutor.availability?.[day]?.includes(time)) {
             throw new Error("The tutor's availability changed. Please reopen their profile.");
         }
+        const group = (await transaction.get(doc(db, 'groupSlots', tutor.userId + '_' + start.getTime()))).data();
+        if (group && (group.count >= Math.min(group.capacity, groupCapacity(tutor)) || group.subject !== subject || group.format !== format)) {
+            throw new Error('This group is full or uses another subject or format. Refresh the calendar to choose a place.');
+        }
         if (previous.exists()) throw new Error("You already requested this time. Check My sessions or choose another time.");
         transaction.set(ref, {
             tutorId, tutorUid: tutor.userId, studentUid: user.uid,
@@ -401,7 +414,7 @@ window.requestTutoringSession = async function ({tutorId, date, time, subject, f
             tutorName: tutor.firstName + " " + tutor.lastName,
             subject, format, topic, startAt: Timestamp.fromDate(start),
             status: "pending", meetingDetails: "", tutorContactEmail: null, tutorContactPhone: null,
-            rateType: tutor.rateType, hourlyRate: tutor.hourlyRate ?? null,
+            rateType: group ? group.rateType : tutor.rateType, hourlyRate: group ? group.hourlyRate : tutor.hourlyRate ?? null,
             createdAt: serverTimestamp(), updatedAt: serverTimestamp()
         });
         return id;
@@ -432,36 +445,56 @@ window.decideSessionRequest = async function (id, decision, meetingDetails = "")
         if (!session || ![session.tutorUid, session.studentUid].includes(user.uid)) throw new Error("This session is not yours.");
         if (session.startAt.toMillis() <= Date.now()) throw new Error("This session time has already passed.");
         if (!["pending", "accepted"].includes(session.status)) throw new Error("This request has already been closed.");
-        const lockRef = doc(db, "scheduleLocks", session.tutorUid + "_" + session.startAt.toMillis());
+        const key = groupKey(session);
+        const lockRef = doc(db, "scheduleLocks", key);
         const studentLockRef = doc(db, "scheduleLocks", session.studentUid + "_" + session.startAt.toMillis());
+        const groupRef = doc(db, "groupSlots", key);
+        const changeRef = doc(db, "groupChanges", key + "_" + user.uid);
         if (decision === "cancelled") {
-            if (session.status === "accepted") { transaction.delete(lockRef); transaction.delete(studentLockRef); }
+            if (session.status === "accepted" && session.groupSlotId) {
+                const group = (await transaction.get(groupRef)).data();
+                if (!group || group.count < 1) throw new Error("This group's booking record is unavailable. Please contact support.");
+                if (group.count === 1) { transaction.delete(groupRef); transaction.delete(lockRef); }
+                else transaction.update(groupRef, {count:group.count-1});
+                transaction.set(changeRef, {sessionId:id, slotId:key, action:"cancel", at:serverTimestamp()});
+                transaction.delete(studentLockRef);
+            } else if (session.status === "accepted") { transaction.delete(lockRef); transaction.delete(studentLockRef); }
             transaction.update(ref, {status: decision, updatedAt: serverTimestamp(), tutorContactEmail: null, tutorContactPhone: null});
             return;
         }
         if (user.uid !== session.tutorUid || session.status !== "pending") throw new Error("Only the tutor can accept or decline a pending request.");
-        if (decision === "declined") {
-            transaction.update(ref, {status: decision, updatedAt: serverTimestamp()});
-            return;
-        }
+        if (decision === "declined") { transaction.update(ref, {status:decision, updatedAt:serverTimestamp()}); return; }
         const tutor = (await transaction.get(doc(db, "tutors", session.tutorId))).data();
         const application = (await transaction.get(doc(db, "tutorApplications", session.tutorId))).data();
         const lock = await transaction.get(lockRef);
         const studentLock = await transaction.get(studentLockRef);
-        if (lock.exists() || studentLock.exists()) throw new Error("You or the student already has a confirmed session at this time. Decline this request or agree on another time.");
+        const group = (await transaction.get(groupRef)).data();
+        const privateRef = doc(db, "groupPrivate", key);
+        const shared = group ? (await transaction.get(privateRef)).data() : null;
+        if (studentLock.exists() || (lock.exists() && (!group || lock.data().groupSlotId !== key))) throw new Error("You or the student already has a confirmed session at this time.");
         const local = new Date(session.startAt.toMillis() - 6 * 3600000);
         const hour = local.getUTCHours();
         const time = (hour % 12 || 12) + ":00 " + (hour >= 12 ? "PM" : "AM");
         if (tutor?.userId !== user.uid || !tutor.subjects.includes(session.subject)
-            || !tutor.formats.includes(session.format) || !tutor.availability?.[schoolDays[local.getUTCDay()]]?.includes(time)) {
-            throw new Error("Your profile or availability changed. You cannot accept this request.");
+            || !tutor.formats.includes(session.format) || !tutor.availability?.[schoolDays[local.getUTCDay()]]?.includes(time)) throw new Error("Your profile or availability changed. You cannot accept this request.");
+        const capacity = groupCapacity(tutor);
+        if (group && (!sameGroup(group, session) || group.count >= Math.min(group.capacity, capacity))) throw new Error("This group is full or uses a different subject, format or price.");
+        if (group) {
+            if (!shared?.meetingDetails) throw new Error("The group meeting details are unavailable. Please contact support.");
+            meetingDetails = shared.meetingDetails;
         }
         if (meetingDetails.length < 5 || meetingDetails.length > 250) throw new Error("Add meeting details in 5–250 characters before accepting.");
         const email = application.shareSchoolEmail === true ? application.applicantEmail : null;
         const phone = application.contactMethod === "Phone number" && application.contactConsent === true ? application.contactPhone : null;
-        transaction.set(lockRef, {requestId: id, tutorUid: user.uid, ownerUid: session.tutorUid, startAt: session.startAt});
-        transaction.set(studentLockRef, {requestId: id, tutorUid: user.uid, ownerUid: session.studentUid, startAt: session.startAt});
-        transaction.update(ref, {status: decision, meetingDetails, tutorContactEmail: email, tutorContactPhone: phone, updatedAt: serverTimestamp()});
+        if (!group) {
+            transaction.set(lockRef, {groupSlotId:key, tutorUid:user.uid, ownerUid:user.uid, startAt:session.startAt});
+            transaction.set(privateRef, {tutorUid:user.uid, meetingDetails});
+            transaction.set(groupRef, {tutorId:session.tutorId,tutorUid:user.uid,startAt:session.startAt,subject:session.subject,
+                format:session.format,rateType:session.rateType,hourlyRate:session.hourlyRate,capacity,count:1});
+        } else transaction.update(groupRef, {count:group.count+1});
+        transaction.set(changeRef, {sessionId:id,slotId:key,action:"accept",at:serverTimestamp()});
+        transaction.set(studentLockRef, {requestId:id,tutorUid:user.uid,ownerUid:session.studentUid,startAt:session.startAt});
+        transaction.update(ref, {status:decision,groupSlotId:key,meetingDetails,tutorContactEmail:email,tutorContactPhone:phone,updatedAt:serverTimestamp()});
     });
 };
 

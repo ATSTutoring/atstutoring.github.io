@@ -3009,3 +3009,8 @@ main > .screen:not(#home-screen) {
 @media(max-width:950px) { .notebook-subjects, #tutor-subject-options { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media(max-width:580px) { .notebook-subjects, #tutor-subject-options { grid-template-columns: minmax(0,1fr); } .student-details-grid { grid-template-columns: 1fr; } .subject-notebook, #tutor-subject-options { padding-right: 12px; } }
 #subject-screen > .form-container { margin-top: 32px; border: 0; box-shadow: none; background: transparent; }
+
+.calendar-group-label { display: block; margin-top: 5px; font-size: 13px; line-height: 1.5; font-weight: 500; }
+.calendar-group-hour { max-width: 100%; text-align: left; border-left: 4px solid #c83948; }
+.booking-group-info:not(:empty) { padding: 16px; margin: 16px 0; border-left: 4px solid #32699e; border-radius: 8px; background: #edf4fc; font-size: 15px; line-height: 1.7; }
+.session-controls [hidden] { display: none !important; }
