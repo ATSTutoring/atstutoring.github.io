@@ -353,47 +353,44 @@ document.getElementById('subject-search').addEventListener('input',event=>{
     Save the selected subject.
 */
 
-document
-    .getElementById("subject-form")
-    .addEventListener("submit", function(event) {
+function studentProfileComplete(profile) {
+    return typeof profile?.firstName==='string' && profile.firstName.trim().length>0 && profile.firstName.trim().length<=50
+        && typeof profile?.lastName==='string' && profile.lastName.trim().length>0 && profile.lastName.trim().length<=70
+        && ['9','10','11','12'].includes(profile.grade);
+}
 
-        event.preventDefault();
-
-        selectedSubjects = [...document.querySelectorAll('input[name="search-subject"]:checked')].map(input=>input.value);
-
-        if (!selectedSubjects.length) {
-            document.getElementById("subject-selection-summary").textContent="Choose at least one subject to find tutors.";
-            document.getElementById("subject-selection-summary").focus();
-            return;
+document.getElementById('subject-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=event.currentTarget.querySelector('button[type="submit"]');if(button.disabled)return;
+    selectedSubjects=[...document.querySelectorAll('input[name="search-subject"]:checked')].map(input=>input.value);
+    if(!selectedSubjects.length){const summary=document.getElementById('subject-selection-summary');summary.textContent='Choose at least one subject to find tutors.';summary.focus();return;}
+    const user=window.currentUser, selection=selectedSubjects;button.disabled=true;
+    try {
+        const profile=await window.getStudentProfile();
+        if(window.currentUser!==user||selectedSubjects!==selection)return;
+        if(studentProfileComplete(profile)){studentName=profile.firstName;await displayTutors();}
+        else {
+            document.getElementById('student-first-name').value=profile?.firstName||'';
+            document.getElementById('student-last-name').value=profile?.lastName||'';
+            document.getElementById('name-form').elements.grade.value=profile?.grade||'';
+            document.getElementById('student-setup-feedback').textContent='';
+            showScreen('name-screen');
         }
+    } catch(_){if(window.currentUser===user&&selectedSubjects===selection)document.getElementById('subject-selection-summary').textContent='Couldn’t load your saved details. Please try Find Tutors again.';}
+    finally{button.disabled=false;}
+});
 
-        showScreen("name-screen");
-    });
-
-
-/*
-    SCREEN 2 → SCREEN 3
-
-    Save the student's first name and display matches.
-*/
-
-document
-    .getElementById("name-form")
-    .addEventListener("submit", function(event) {
-
-        event.preventDefault();
-
-        studentName = document
-            .getElementById("student-name")
-            .value
-            .trim();
-
-        if (!studentName) {
-            return;
-        }
-
-        displayTutors();
-    });
+document.getElementById('name-form').addEventListener('submit',async event=>{
+    event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]');if(button.disabled)return;
+    const user=window.currentUser,selection=selectedSubjects,feedback=document.getElementById('student-setup-feedback');
+    button.disabled=true;feedback.textContent='Saving your details…';
+    try {
+        const saved=await window.saveStudentProfile({firstName:form.elements.firstName.value,lastName:form.elements.lastName.value,grade:form.elements.grade.value});
+        if(window.currentUser!==user||selectedSubjects!==selection||!document.getElementById('name-screen').classList.contains('active'))return;
+        studentName=saved.firstName;feedback.textContent='';await displayTutors();
+    }catch(error){if(window.currentUser===user)feedback.textContent=error.message||'Couldn’t save your details. Please try again.';}
+    finally{button.disabled=false;}
+});
 
 
 function getAvatar(tutor) {
@@ -2187,7 +2184,7 @@ async function mountStudentProfileEditor(root, prefix, onState = () => {}) {
     const user = window.currentUser;
     const alive = () => window.currentUser === user && root.isConnected;
     root.innerHTML = `<details class="student-details" open><summary>Your student details · edit</summary>
-        <p class="input-hint">Save your first name, last name and grade before booking. These details are shared with the tutor when you send a request. Changes apply to future requests.</p>
+        <p class="input-hint">Your saved details are used automatically when you request a session. Changes here apply to future requests.</p>
         <form class="student-details-form"><fieldset disabled><div class="student-details-grid">
             <div><label for="${prefix}-first">First name</label><input id="${prefix}-first" name="firstName" autocomplete="given-name" required maxlength="50"></div>
             <div><label for="${prefix}-last">Last name</label><input id="${prefix}-last" name="lastName" autocomplete="family-name" required maxlength="70"></div>
@@ -2201,7 +2198,7 @@ async function mountStudentProfileEditor(root, prefix, onState = () => {}) {
         fields.disabled=false;feedback.textContent='';
         if(profile?.firstName&&profile?.lastName&&profile?.grade){details.open=false;summary.textContent=profile.firstName+' '+profile.lastName+' · Grade '+profile.grade+' · edit';onState(true);}
     } catch (_) { if(alive()){feedback.textContent='Couldn’t load your details. Reopen Profile or this tutor page to retry.';}return; }
-    form.addEventListener('input',()=>{onState(false);feedback.textContent='Save your changes before sending a session request.';});
+    form.addEventListener('input',()=>{onState(false);feedback.textContent='Save your profile changes when you’re ready.';});
     form.addEventListener('submit',async event=>{
         event.preventDefault();fields.disabled=true;
         const values=Object.fromEntries(['firstName','lastName','grade'].map(key=>[key,form.elements[key].value]));
@@ -2209,7 +2206,7 @@ async function mountStudentProfileEditor(root, prefix, onState = () => {}) {
             const saved=await window.saveStudentProfile(values);if(!alive())return;
             for(const key of ['firstName','lastName','grade'])form.elements[key].value=saved[key];
             summary.textContent=saved.firstName+' '+saved.lastName+' · Grade '+saved.grade+' · edit';
-            feedback.textContent='Student details saved. You can edit them here or under Profile.';onState(true);
+            feedback.textContent='Student details saved. Future requests will use these details.';onState(true);
         } catch(error){if(alive())feedback.textContent=error.message||'Couldn’t save your details. Try again.';}
         finally{if(alive())fields.disabled=false;}
     });
@@ -2228,7 +2225,7 @@ function addSessionRequestForm(tutor) {
     if (!tutor.userId) { container.innerHTML = "<p>Scheduling for this tutor will be available after the school reviewer updates their profile.</p>"; return; }
     if (tutor.userId === window.currentUser.uid) { container.innerHTML = '<p>This is your profile. Open <button class="text-button" onclick="openMySessions()">My Sessions</button> to review requests.</p>'; return; }
     container.innerHTML = `<p class="input-hint">One place per request · one-hour sessions · groups up to the tutor’s limit (maximum 20). Each student needs tutor approval. Tutor contact details stay private until acceptance. Your saved full name, grade and school email are shared privately with the tutor. Check My Sessions for updates.</p>
-        <div id="booking-student-editor"></div>
+        <div id="booking-profile-status" role="status"></div>
         <form id="session-request-form" class="booking-form">
             <div class="booking-grid">
                 <div class="form-field"><label for="booking-subject">Subject</label><select id="booking-subject" required>${tutor.subjects.map(value => '<option value="' + escapeHTML(value) + '">' + escapeHTML(subjectLabel(value)) + '</option>').join('')}</select></div>
@@ -2250,7 +2247,18 @@ function addSessionRequestForm(tutor) {
     const form = document.getElementById("session-request-form");
     const requestButton=form.querySelector('button[type="submit"]');
     let studentReady=false, sendingRequest=false;
-    mountStudentProfileEditor(document.getElementById("booking-student-editor"),"booking-student",ready=>{studentReady=ready;requestButton.disabled=!ready||sendingRequest;});
+    async function checkBookingStudentDetails() {
+        const user=window.currentUser,notice=document.getElementById('booking-profile-status');
+        studentReady=false;requestButton.disabled=true;notice.replaceChildren();
+        const alive=()=>window.currentUser===user&&document.getElementById('session-request-form')===form;
+        function action(text,label,handler){const paragraph=document.createElement('p');paragraph.className='input-hint';paragraph.textContent=text;const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent=label;button.onclick=handler;notice.append(paragraph,button);}
+        try {
+            const profile=await window.getStudentProfile();if(!alive())return;
+            studentReady=studentProfileComplete(profile);requestButton.disabled=!studentReady||sendingRequest;
+            if(!studentReady)action('Complete your name and grade in Profile before requesting a session.','Go to Profile',requestApplicationStatus);
+        }catch(_){if(alive())action('Couldn’t load your saved details. Please retry.','Retry',checkBookingStudentDetails);}
+    }
+    checkBookingStudentDetails();
     form.addEventListener("submit", async event => {
         event.preventDefault();
         const button = form.querySelector('button[type="submit"]'), feedback = document.getElementById("booking-feedback");
