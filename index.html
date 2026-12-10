@@ -11,7 +11,7 @@
         content="Find academic support and connect with student tutors in the ATS community."
     >
 
-    <link rel="stylesheet" href="style.css?v=20261210-groups">
+    <link rel="stylesheet" href="style.css?v=20261210-profile-flow">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -348,25 +348,19 @@
 
                 <div class="step-label">ALMOST THERE · 02</div>
 
-                <h2>First, what should we call you?</h2>
-
-                <p class="section-description">
-                    We'll use your first name to personalize your
-                    tutoring experience.
-                </p>
-
+                <h2>Enter your full name</h2>
                 <form id="name-form">
-
-                    <label for="student-name">Your first name</label>
-
-                    <input
-                        id="student-name"
-                        type="text"
-                        placeholder="Enter your first name"
-                        maxlength="50"
-                        autocomplete="given-name"
-                        required
-                    >
+                    <div class="setup-name-grid">
+                        <div><label for="student-first-name">First name(s)</label><input id="student-first-name" name="firstName" type="text" placeholder="First name(s)" maxlength="50" autocomplete="given-name" required></div>
+                        <div><label for="student-last-name">Last name(s)</label><input id="student-last-name" name="lastName" type="text" placeholder="Last name(s)" maxlength="70" autocomplete="family-name" required></div>
+                    </div>
+                    <fieldset class="student-grade-choices"><legend>Grade level</legend>
+                        <label><input type="radio" name="grade" value="9" required><span>9th</span></label>
+                        <label><input type="radio" name="grade" value="10" required><span>10th</span></label>
+                        <label><input type="radio" name="grade" value="11" required><span>11th</span></label>
+                        <label><input type="radio" name="grade" value="12" required><span>12th</span></label>
+                    </fieldset>
+                    <p id="student-setup-feedback" class="input-hint" role="status"></p>
 
                     <button
                         type="submit"
@@ -1171,9 +1165,9 @@
         </form>
     </dialog>
 
-    <script type="module" src="firebase.js?v=20261210-groups"></script>
-    <script src="booking-calendar.js?v=20261210-groups"></script>
-    <script src="script.js?v=20261210-groups"></script>
+    <script type="module" src="firebase.js?v=20261210-profile-flow"></script>
+    <script src="booking-calendar.js?v=20261210-profile-flow"></script>
+    <script src="script.js?v=20261210-profile-flow"></script>
 
 </body>
 </html>
