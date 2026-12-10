@@ -16,3 +16,10 @@ assert.equal(c.offeredHours(tutor,'2026-12-02','2026-12-01','2027-01-30',now).le
 assert.equal(c.offeredHours(tutor,'2026-12-01','2026-12-02','2027-01-30',now).length,0);
 assert.equal(c.offeredHours(tutor,'2027-02-02','2026-12-01','2027-01-30',now).length,0);
 console.log('PASS: Monday-start weeks, year boundaries, leap months, sorted unique hours, Tampico evening times, past-hour filtering and booking-window limits.');
+const groupTutor={maxStudents:20,subjects:['Biology'],formats:['Online']};
+assert.equal(c.groupState(groupTutor,{capacity:20,count:19,subject:'Biology',format:'Online'}).remaining,1);
+assert.equal(c.groupState(groupTutor,{capacity:20,count:20,subject:'Biology',format:'Online'}).joinable,false);
+assert.equal(c.groupState({...groupTutor,maxStudents:2},{capacity:20,count:2,subject:'Biology',format:'Online'}).joinable,false);
+assert.equal(c.groupState(groupTutor,{capacity:20,count:1,subject:'Chemistry',format:'Online'}).joinable,false);
+assert.equal(c.groupState(groupTutor,{capacity:20,count:1,subject:'Biology',format:'In person'}).joinable,false);
+console.log('PASS: remaining group places, capacity reductions, full groups and subject/format compatibility.');
