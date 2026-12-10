@@ -102,7 +102,7 @@ const subjectAliases = {
 };
 function subjectLabel(value) { return subjectAliases[value] || value; }
 
-let selectedSubject = "";
+let selectedSubjects = [];
 let studentName = "";
 
 // Remembers which feature the user wants to access.
@@ -146,11 +146,12 @@ function showScreen(screenId) {
 
 function goHome() {
 
-    selectedSubject = "";
+    selectedSubjects = [];
     studentName = "";
     pendingFeature = null;
 
     document.getElementById("subject-form").reset();
+    updateSubjectSelectionSummary();
     document.getElementById("subject-search").dispatchEvent(new Event("input"));
     document.getElementById("name-form").reset();
 
@@ -322,15 +323,23 @@ function populateSubjects() {
     const list=document.getElementById('subject-checklist');list.replaceChildren();
     for(const subject of subjects) {
         const row=document.createElement('label');row.className='notebook-subject';
-        const input=document.createElement('input');input.type='radio';input.name='search-subject';input.value=subject;input.required=true;
+        const input=document.createElement('input');input.type='checkbox';input.name='search-subject';input.value=subject;
         const label=document.createElement('span');label.textContent=subject;
         row.append(input,subjectIcon(subject),label);list.appendChild(row);
     }
 }
+function updateSubjectSelectionSummary() {
+    const chosen=[...document.querySelectorAll('input[name="search-subject"]:checked')].map(input=>input.value);
+    document.getElementById('subject-selection-summary').textContent=chosen.length ? chosen.length+' selected: '+chosen.join(', ') : 'Select one or more subjects.';
+}
+document.getElementById('subject-checklist').addEventListener('change',updateSubjectSelectionSummary);
+document.getElementById('clear-subject-selection').addEventListener('click',()=>{
+    document.querySelectorAll('input[name="search-subject"]').forEach(input=>input.checked=false);updateSubjectSelectionSummary();
+});
 document.getElementById('subject-search').addEventListener('input',event=>{
     const term=event.target.value.trim().toLocaleLowerCase();let visible=0;
     for(const row of document.querySelectorAll('#subject-checklist .notebook-subject')) {
-        const input=row.querySelector('input');row.hidden=!input.value.toLocaleLowerCase().includes(term);input.disabled=row.hidden;if(row.hidden)input.checked=false;else visible++;
+        const input=row.querySelector('input');row.hidden=!input.value.toLocaleLowerCase().includes(term);if(!row.hidden)visible++;
     }
     document.getElementById('subject-search-empty').classList.toggle('hidden',visible>0);
 });
@@ -347,9 +356,11 @@ document
 
         event.preventDefault();
 
-        selectedSubject = document.querySelector('input[name="search-subject"]:checked')?.value || "";
+        selectedSubjects = [...document.querySelectorAll('input[name="search-subject"]:checked')].map(input=>input.value);
 
-        if (!selectedSubject) {
+        if (!selectedSubjects.length) {
+            document.getElementById("subject-selection-summary").textContent="Choose at least one subject to find tutors.";
+            document.getElementById("subject-selection-summary").focus();
             return;
         }
 
@@ -453,8 +464,8 @@ function escapeHTML(value) {
 
 async function displayTutors() {
     const user = window.currentUser;
-    const subject = selectedSubject;
-    if (!user || !subject) return;
+    const selection = selectedSubjects;
+    if (!user || !selection.length) return;
 
     const grid = document.getElementById("tutor-grid");
     const emptyState = document.getElementById("no-tutors");
@@ -463,7 +474,7 @@ async function displayTutors() {
         `Let's find your tutor${studentName ? ", " + studentName : ""}.`;
 
     document.getElementById("results-description").textContent =
-        `Tutors who offer ${selectedSubject}.`;
+        `Tutors matching any selected subject: ${selection.join(", ")}.`;
 
     emptyState.classList.add("hidden");
     grid.textContent = "Loading tutors...";
@@ -471,16 +482,16 @@ async function displayTutors() {
 
     let matchingTutors;
     try {
-        matchingTutors = await window.getTutorsForSubject(subject);
+        matchingTutors = await window.getTutorsForSubjects(selection);
     } catch (error) {
         console.error("Tutor directory error:", error);
-        if (window.currentUser === user && selectedSubject === subject) {
+        if (window.currentUser === user && selectedSubjects === selection) {
             grid.textContent = "We couldn’t load tutors. Go back and try again.";
         }
         return;
     }
 
-    if (window.currentUser !== user || selectedSubject !== subject) return;
+    if (window.currentUser !== user || selectedSubjects !== selection) return;
     grid.replaceChildren();
 
     if (matchingTutors.length === 0) {
@@ -2229,7 +2240,7 @@ function addSessionRequestForm(tutor) {
             <p id="booking-feedback" role="status" aria-live="polite"></p>
             <button class="button button-primary" type="submit">Send session request</button>
         </form>`;
-    document.getElementById("booking-subject").value = tutor.subjects.find(subject => subjectLabel(subject) === selectedSubject) || tutor.subjects[0];
+    document.getElementById("booking-subject").value = tutor.subjects.find(subject => selectedSubjects.includes(subjectLabel(subject))) || tutor.subjects[0];
     const date = document.getElementById("booking-date"), times = document.getElementById("booking-time");
     mountBookingCalendar(tutor, date, times);
     const form = document.getElementById("session-request-form");

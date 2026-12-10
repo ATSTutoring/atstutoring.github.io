@@ -11,7 +11,7 @@
         content="Find academic support and connect with student tutors in the ATS community."
     >
 
-    <link rel="stylesheet" href="style.css?v=20261204-notebook">
+    <link rel="stylesheet" href="style.css?v=20261210-multiple-subjects">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -302,7 +302,7 @@
 
                 <div class="step-label">LET'S GET STARTED · 01</div>
 
-                <h2>Hello! What subject do you need help in?</h2>
+                <h2>Which subjects do you need help with?</h2>
 
                 <p class="section-description">
                     Choose a subject and we'll help you find
@@ -313,7 +313,9 @@
 
                     <label for="subject-search">Find a subject</label>
                     <input id="subject-search" type="search" placeholder="Search by subject…" autocomplete="off">
-                    <fieldset class="subject-notebook"><legend>Choose one subject</legend><div id="subject-checklist" class="notebook-subjects"></div><p id="subject-search-empty" class="hidden">No matching subjects. Try another search.</p></fieldset>
+                    <fieldset class="subject-notebook"><legend>Choose one or more subjects</legend><div id="subject-checklist" class="notebook-subjects"></div><p id="subject-search-empty" class="hidden">No matching subjects. Try another search.</p></fieldset>
+                    <p id="subject-selection-summary" class="input-hint" role="status" tabindex="-1">Select one or more subjects.</p>
+                    <button id="clear-subject-selection" class="text-button" type="button">Clear selections</button>
 
                     <p class="input-hint">
                         Don't see your subject? Let us know so we can
@@ -1169,9 +1171,9 @@
         </form>
     </dialog>
 
-    <script type="module" src="firebase.js?v=20261204-notebook"></script>
-    <script src="booking-calendar.js?v=20261204-notebook"></script>
-    <script src="script.js?v=20261204-notebook"></script>
+    <script type="module" src="firebase.js?v=20261210-multiple-subjects"></script>
+    <script src="booking-calendar.js?v=20261210-multiple-subjects"></script>
+    <script src="script.js?v=20261210-multiple-subjects"></script>
 
 </body>
 </html>

@@ -90,3 +90,7 @@ The unfinished group-booking work is preserved locally in `drafts/group-booking/
 Subject search uses one-choice notebook checkboxes in three columns on wide screens, with responsive two/one-column layouts, category icons and search. Tutor signup uses the same notebook styling for its multi-select subjects. Icons are decorative code-native text marks; no external icon service or image storage is used.
 
 `studentProfiles/{uid}` stores the owner's first name, last name, grade (current pilot: 9–12) and update timestamp. Only the owner can read/write it through client rules. Profile and the booking screen provide editors; incomplete or unsaved details block booking. New session requests copy the saved full name and grade for the tutor. Existing requests keep their original details after profile edits. Deploy matching rules before publishing these frontend files. The shared privacy summary describes the new data and sharing. Existing group-booking drafts remain unpublished.
+
+## December 10 multi-subject search
+
+Students can check multiple subjects, keep selections while filtering the notebook, see a selection summary, and clear all choices. Searches match any selected subject and deduplicate tutors by ID across batched queries and legacy subject aliases. Booking still selects one specific subject per session, defaulting to a matching subject offered by that tutor.

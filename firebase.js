@@ -230,6 +230,15 @@ window.getTutorsForSubject = function (subject) {
     ));
 };
 
+window.getTutorsForSubjects = async function (selected) {
+    const choices=[...new Set(selected)];
+    const keys=[...new Set(choices.flatMap(subject=>[subject,...Object.keys(legacySubjectNames).filter(key=>legacySubjectNames[key]===subject)]))];
+    const batches=[];
+    for(let index=0;index<keys.length;index+=10) batches.push(keys.slice(index,index+10));
+    const matches=await Promise.all(batches.map(batch=>readDocuments(query(collection(db,'tutors'),where('subjects','array-contains-any',batch)))));
+    return [...new Map(matches.flat().map(tutor=>[tutor.id,tutor])).values()];
+};
+
 window.updateTutorApplicationDecision = async function (applicationId, subjectStatuses) {
     if (!window.isAdminUser()) throw new Error("Administrator access required.");
 
